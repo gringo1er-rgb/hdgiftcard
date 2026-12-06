@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="thkBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F7F4EE"/>
+      <stop offset="100%" stop-color="#E7E2D8"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#thkBg)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="#3B5949" stroke-width="1.8" opacity="0.45"/>
+  <!-- Delicate Botanical Olive / Eucalyptus Branch on Right -->
+  <g fill="none" stroke="#3B5949" stroke-linecap="round">
+    <path d="M 755 460 C 710 350, 690 230, 720 75" stroke-width="2.4" opacity="0.5"/>
+    <path d="M 718 140 C 680 120, 672 92, 698 86 C 718 98, 722 122, 718 140 Z" fill="#5D806C" opacity="0.38" stroke="none"/>
+    <path d="M 714 205 C 748 184, 760 158, 738 150 C 718 164, 712 186, 714 205 Z" fill="#3B5949" opacity="0.3" stroke="none"/>
+    <path d="M 708 265 C 668 248, 658 218, 686 212 C 706 226, 712 248, 708 265 Z" fill="#5D806C" opacity="0.36" stroke="none"/>
+    <path d="M 716 335 C 752 316, 762 288, 740 282 C 720 296, 714 318, 716 335 Z" fill="#3B5949" opacity="0.28" stroke="none"/>
+    <path d="M 730 398 C 690 384, 680 356, 708 348 C 728 362, 734 382, 730 398 Z" fill="#B86B4B" opacity="0.28" stroke="none"/>
+  </g>
+</svg>

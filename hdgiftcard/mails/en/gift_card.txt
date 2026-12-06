@@ -1,0 +1,12 @@
+Hello {recipient_name},
+
+{sender_name} sent you a {gift_amount} gift card for {shop_name}!
+
+Message:
+{gift_message_txt}
+
+Your personal payment code: {gift_code}
+Valid until: {expires_at}
+
+Visit {shop_url} and choose "Pay by Gift Card" at checkout.
+Download printable PDF: {pdf_url}

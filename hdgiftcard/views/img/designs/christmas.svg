@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="xmasBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3B30"/>
+      <stop offset="60%" stop-color="#162C24"/>
+      <stop offset="100%" stop-color="#0E1D18"/>
+    </linearGradient>
+    <linearGradient id="xmasGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F5DFB0"/>
+      <stop offset="100%" stop-color="#C69853"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#xmasBg)"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="url(#xmasGold)" stroke-width="2" opacity="0.7"/>
+  <!-- Stylized Winter Pines on bottom-right -->
+  <g fill="#2C5445" opacity="0.55">
+    <polygon points="620,476 665,330 710,476"/>
+    <polygon points="675,476 725,295 775,476"/>
+    <polygon points="565,476 600,375 635,476"/>
+  </g>
+  <!-- Fine Golden Stars & Snowflakes -->
+  <g fill="url(#xmasGold)" opacity="0.75">
+    <polygon points="695,70 701,85 716,90 701,95 695,110 689,95 674,90 689,85"/>
+    <polygon points="625,115 628,123 636,126 628,129 625,137 622,129 614,126 622,123"/>
+    <polygon points="742,148 745,155 752,158 745,161 742,168 739,161 732,158 739,155"/>
+    <circle cx="580" cy="82" r="2.8" opacity="0.6"/>
+    <circle cx="655" cy="175" r="2.2" opacity="0.5"/>
+    <circle cx="735" cy="215" r="3" opacity="0.55"/>
+    <circle cx="520" cy="60" r="2" opacity="0.45"/>
+  </g>
+</svg>

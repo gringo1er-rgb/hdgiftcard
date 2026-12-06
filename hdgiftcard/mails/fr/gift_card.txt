@@ -1,0 +1,16 @@
+Bonjour {recipient_name},
+
+{sender_name} vous offre une carte cadeau de {gift_amount} sur {shop_name} !
+
+Message :
+{gift_message_txt}
+
+Votre code de paiement personnel : {gift_code}
+Valable jusqu'au : {expires_at} (utilisable en une ou plusieurs fois).
+
+Comment l'utiliser :
+1. Rendez-vous sur {shop_url}
+2. À l'étape Paiement, choisissez "Payer par Carte Cadeau" et saisissez le code {gift_code}.
+
+Télécharger la version imprimable (PDF) :
+{pdf_url}

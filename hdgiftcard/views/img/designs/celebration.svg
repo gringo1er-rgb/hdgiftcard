@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="celBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FBF3EE"/>
+      <stop offset="100%" stop-color="#EEDAD0"/>
+    </linearGradient>
+    <linearGradient id="celArc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D4886A"/>
+      <stop offset="100%" stop-color="#A65439"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#celBg)"/>
+  <circle cx="670" cy="250" r="190" fill="#D4886A" opacity="0.14"/>
+  <path d="M 555 476 L 555 210 C 555 120, 620 68, 695 68 C 730 68, 760 80, 776 96 L 776 476 Z" fill="#FFFFFF" opacity="0.45"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="url(#celArc)" stroke-width="2" opacity="0.55"/>
+  <!-- Minimalist Heart / Blossom Emblem -->
+  <path d="M 685 170 C 685 152, 662 146, 654 162 C 646 146, 623 152, 623 170 C 623 194, 654 214, 654 214 C 654 214, 685 194, 685 170 Z"
+        fill="url(#celArc)" opacity="0.42"/>
+  <circle cx="654" cy="182" r="52" fill="none" stroke="url(#celArc)" stroke-width="1.2" opacity="0.45"/>
+</svg>

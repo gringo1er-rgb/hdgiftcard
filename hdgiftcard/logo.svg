@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512" role="img" aria-label="HDGiftCard — Logo">
+  <defs>
+    <linearGradient id="gcBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2F4A42"/>
+      <stop offset="100%" stop-color="#1B2E29"/>
+    </linearGradient>
+    <linearGradient id="gcCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCF9F2"/>
+      <stop offset="100%" stop-color="#EDE4D3"/>
+    </linearGradient>
+    <linearGradient id="gcRibbon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E2A06C"/>
+      <stop offset="100%" stop-color="#B9653F"/>
+    </linearGradient>
+    <clipPath id="gcClip">
+      <rect x="4" y="4" width="248" height="248" rx="54"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#gcClip)">
+    <rect x="4" y="4" width="248" height="248" rx="54" fill="url(#gcBg)"/>
+    <rect x="14" y="14" width="228" height="228" rx="46" fill="none" stroke="#E5C9A1" stroke-width="2.2" opacity="0.32"/>
+
+    <!-- Subtle Back Shadow Card -->
+    <rect x="34" y="64" width="188" height="124" rx="18" fill="#13221E" opacity="0.45" transform="rotate(-6 128 126)"/>
+
+    <!-- Main Gift Card Body -->
+    <g transform="rotate(-3 128 128)">
+      <rect x="34" y="66" width="188" height="124" rx="18" fill="url(#gcCard)" stroke="#D9C8AC" stroke-width="2.5"/>
+
+      <!-- Horizontal & Vertical Satin Ribbon -->
+      <rect x="34" y="114" width="188" height="20" fill="url(#gcRibbon)"/>
+      <rect x="86" y="66" width="20" height="124" fill="url(#gcRibbon)"/>
+
+      <!-- Ribbon Bow Knot -->
+      <path d="M 96 116 C 72 90, 56 104, 72 118 C 80 124, 90 122, 96 120 Z" fill="#C9764D" stroke="#9B4E2D" stroke-width="2"/>
+      <path d="M 96 116 C 120 90, 136 104, 120 118 C 112 124, 102 122, 96 120 Z" fill="#E39D6B" stroke="#9B4E2D" stroke-width="2"/>
+      <circle cx="96" cy="122" r="9.5" fill="#F2BE8C" stroke="#9B4E2D" stroke-width="2.2"/>
+
+      <!-- Subtle Payment Chip / Lines on Right -->
+      <rect x="150" y="84" width="46" height="10" rx="5" fill="#2F4A42" opacity="0.22"/>
+      <rect x="136" y="150" width="60" height="8" rx="4" fill="#2F4A42" opacity="0.18"/>
+      <rect x="156" y="164" width="40" height="8" rx="4" fill="#B9653F" opacity="0.5"/>
+    </g>
+
+    <!-- Bottom-Right Euro / Payment Badge -->
+    <g transform="translate(174,168)">
+      <circle cx="24" cy="24" r="24" fill="#2F5A4B" stroke="#FCF9F2" stroke-width="4.5"/>
+      <text x="24" y="33" text-anchor="middle" font-family="Georgia, serif" font-size="28" font-weight="700" fill="#F4D3A1">€</text>
+    </g>
+  </g>
+</svg>

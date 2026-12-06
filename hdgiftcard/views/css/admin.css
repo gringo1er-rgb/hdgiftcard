@@ -1,0 +1,35 @@
+.hdgc-admin-wrap { max-width: 1280px; }
+.hdgc-admin-header {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;
+  background: #fff; border: 1px solid #e1e6e2; border-radius: 10px; padding: 16px 20px; margin-bottom: 16px;
+}
+.hdgc-admin-brand { display: flex; align-items: center; gap: 14px; }
+.hdgc-admin-brand img { border-radius: 10px; }
+.hdgc-admin-brand h2 { margin: 0 0 3px; font-size: 20px; font-weight: 700; color: #1f332c; }
+.hdgc-admin-brand h2 small { font-size: 13px; color: #b9653f; font-weight: 600; margin-left: 6px; }
+.hdgc-admin-brand p { margin: 0; font-size: 12.5px; color: #5b6a61; }
+.hdgc-admin-links { display: flex; gap: 8px; }
+
+.hdgc-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.hdgc-kpi-card { background: #fff; border: 1px solid #e1e6e2; border-left: 4px solid #2f4a42; border-radius: 8px; padding: 14px 16px; }
+.hdgc-kpi-card--accent { border-left-color: #b9653f; }
+.hdgc-kpi-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: #64756c; margin-bottom: 4px; }
+.hdgc-kpi-val { font-size: 22px; font-weight: 700; color: #1f332c; }
+
+.hdgc-admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 18px; border-bottom: 2px solid #dde4df; }
+.hdgc-admin-tabs li a { display: inline-block; padding: 9px 16px; font-weight: 600; color: #4a5a50; text-decoration: none; border-radius: 6px 6px 0 0; }
+.hdgc-admin-tabs li.active a { background: #2f4a42; color: #fff; }
+
+.hdgc-card { background: #fff; border: 1px solid #e1e6e2; border-radius: 8px; padding: 20px; margin-bottom: 18px; }
+.hdgc-card h3 { margin: 0 0 14px; font-size: 16px; font-weight: 700; color: #1f332c; }
+
+.hdgc-designs-admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.hdgc-design-admin-card { border: 1px solid #e1e6e2; border-radius: 10px; overflow: hidden; background: #fafaf8; }
+.hdgc-design-admin-preview { aspect-ratio: 16 / 10; background-size: cover; background-position: center; }
+.hdgc-design-admin-meta { padding: 10px 12px 6px; }
+.hdgc-design-admin-meta strong { display: block; font-size: 13.5px; }
+.hdgc-design-admin-meta small { color: #6c7a72; }
+.hdgc-design-admin-actions { padding: 0 12px 12px; display: flex; gap: 6px; }
+
+.hdgc-guide h4 { color: #2f4a42; font-weight: 700; margin-top: 14px; }
+.hdgc-guide p, .hdgc-guide li { font-size: 13.5px; line-height: 1.6; }

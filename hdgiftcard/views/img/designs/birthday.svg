@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bdayBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDF8F0"/>
+      <stop offset="100%" stop-color="#F2E4D1"/>
+    </linearGradient>
+    <linearGradient id="bdayAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E29A67"/>
+      <stop offset="100%" stop-color="#B9613D"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bdayBg)"/>
+  <circle cx="670" cy="95" r="150" fill="#E8B98A" opacity="0.22"/>
+  <circle cx="725" cy="390" r="120" fill="#B9613D" opacity="0.12"/>
+  <circle cx="80" cy="420" r="110" fill="#3B5949" opacity="0.09"/>
+  <rect x="24" y="24" width="752" height="452" rx="18" fill="none" stroke="url(#bdayAccent)" stroke-width="2" opacity="0.55"/>
+  <!-- Festive refined confetti dots & ribbons -->
+  <path d="M 560 40 Q 610 90 660 60 T 760 110" fill="none" stroke="#C9734B" stroke-width="2.5" opacity="0.45" stroke-linecap="round"/>
+  <path d="M 610 380 Q 665 340 715 375 T 775 345" fill="none" stroke="#3B5949" stroke-width="2" opacity="0.35" stroke-linecap="round"/>
+  <circle cx="635" cy="115" r="6" fill="#C9734B" opacity="0.55"/>
+  <circle cx="685" cy="78" r="4" fill="#3B5949" opacity="0.45"/>
+  <circle cx="720" cy="140" r="8" fill="#E2A466" opacity="0.55"/>
+  <circle cx="690" cy="175" r="4.5" fill="#C9734B" opacity="0.4"/>
+  <polygon points="738,84 744,96 756,100 744,104 738,116 732,104 720,100 732,96" fill="#C9734B" opacity="0.65"/>
+</svg>

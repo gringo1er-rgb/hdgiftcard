@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Your Gift Card — {shop_name}</title></head>
+<body style="margin:0;padding:24px;background-color:#f6f3ee;font-family:Arial,Helvetica,sans-serif;color:#242926;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e4ddd3;">
+    <tr>
+      <td style="background:{accent_color};padding:28px 26px;color:#ffffff;text-align:center;">
+        <div style="font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#f0d8b8;">Gift Card</div>
+        <h1 style="margin:8px 0 4px;font-family:Georgia,serif;font-size:28px;font-weight:normal;color:#ffffff;">{shop_name}</h1>
+        <div style="font-size:32px;font-weight:bold;color:#f5d5a7;margin-top:8px;">{gift_amount}</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:26px;">
+        <p style="margin:0 0 12px;font-size:16px;">Hello <strong>{recipient_name}</strong>,</p>
+        <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">
+          <strong>{sender_name}</strong> sent you a <strong>{gift_amount}</strong> gift card for <strong>{shop_name}</strong>.
+        </p>
+        <div style="margin:16px 0;padding:14px 16px;background:#faf7f2;border-left:4px solid {secondary_color};border-radius:4px;font-size:14px;font-style:italic;color:#3d4440;">
+          {gift_message}
+        </div>
+        <div style="text-align:center;margin:22px 0;padding:18px;background:#f4f7f5;border:1px dashed {accent_color};border-radius:8px;">
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#5b6962;margin-bottom:6px;">Your personal payment code</div>
+          <div style="font-family:Courier,monospace;font-size:24px;font-weight:bold;letter-spacing:0.1em;color:{accent_color};">{gift_code}</div>
+          <div style="font-size:12px;color:#666666;margin-top:8px;">Valid until {expires_at} · Single or multiple uses</div>
+        </div>
+        <p style="text-align:center;margin:22px 0 10px;">
+          <a href="{shop_url}" style="display:inline-block;background:{secondary_color};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:8px;font-size:14px;">Visit the store</a>
+          &nbsp;
+          <a href="{pdf_url}" style="display:inline-block;background:#ffffff;color:{accent_color};border:1px solid {accent_color};text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:8px;font-size:14px;">Download Printable PDF</a>
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
