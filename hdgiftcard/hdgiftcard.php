@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.0';
+        $this->version = '1.1.1';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -538,7 +538,7 @@ class HDGiftCard extends PaymentModule
     {
         $orderId = (int) (isset($params['id_order']) ? $params['id_order'] : 0);
         if ($orderId > 0) {
-            $this->processPaidOrder($orderId);
+            $this->processPaidOrder($orderId, true);
         }
     }
 
@@ -553,8 +553,9 @@ class HDGiftCard extends PaymentModule
         $stateId = (int) $newState->id;
 
         // Paid state -> issue purchased gift card OR finalize universal top-up
+        // Pass $assumePaid = true because PrestaShop fires actionOrderStatusPostUpdate BEFORE inserting into ps_order_history!
         if (!empty($newState->paid) || $stateId === (int) Configuration::get('PS_OS_PAYMENT')) {
-            $this->processPaidOrder($orderId);
+            $this->processPaidOrder($orderId, true);
             return;
         }
 
@@ -581,16 +582,20 @@ class HDGiftCard extends PaymentModule
     }
 
     /**
-     * Process a paid order:
+     * Process a paid order (100% idempotent — safe if triggered by both actionPaymentConfirmation and actionOrderStatusPostUpdate):
      * 1) If it bought a gift card -> issue code, log movement, send email if due today.
      * 2) If it paid a universal mixed-payment top-up -> credit card & auto-validate original product cart!
      *
-     * @param int $orderId
+     * @param int  $orderId
+     * @param bool $assumePaid True when called from a confirmed paid-status transition hook (before ps_order_history insert)
      */
-    public function processPaidOrder($orderId)
+    public function processPaidOrder($orderId, $assumePaid = false)
     {
         $order = new Order((int) $orderId);
-        if (!Validate::isLoadedObject($order) || !$order->hasBeenPaid()) {
+        if (!Validate::isLoadedObject($order)) {
+            return;
+        }
+        if (!$assumePaid && !$order->hasBeenPaid() && !(int) $order->valid) {
             return;
         }
 
@@ -635,27 +640,38 @@ class HDGiftCard extends PaymentModule
             return;
         }
 
-        // Case 2: Universal mixed-payment top-up (Paybox, CAWL, PayPal, Monetico, Stripe...)
+        // Case 2: Universal mixed-payment top-up (Paybox, CAWL, PayPal, Monetico, Bankwire, Check...)
         $topup = HdGiftCardService::getPendingByCartId($cartId, 'topup', true);
         if ($topup !== null) {
             $idCard = (int) $topup['id_card'];
             $topupAmount = round((float) $topup['amount'], 2);
             $sourceCartId = (int) $topup['source_cart_id'];
 
-            // Credit gift card with the paid top-up amount
-            $creditRes = HdGiftCardService::creditCard(
-                $idCard,
-                $topupAmount,
-                HdGiftCardService::MOVE_TOPUP,
-                (int) $order->id,
-                'Complément carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
+            // Idempotency guard: never credit the same top-up order twice!
+            $alreadyCredited = (bool) Db::getInstance()->getValue(
+                'SELECT `id_movement` FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement`
+                 WHERE `id_card` = ' . $idCard . ' AND `id_order` = ' . (int) $order->id . ' AND `type` = "topup" LIMIT 1'
             );
 
-            HdGiftCardService::markPendingProcessed((int) $topup['id_pending']);
+            $creditOk = true;
+            if (!$alreadyCredited) {
+                $creditRes = HdGiftCardService::creditCard(
+                    $idCard,
+                    $topupAmount,
+                    HdGiftCardService::MOVE_TOPUP,
+                    (int) $order->id,
+                    'Complément carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
+                );
+                $creditOk = !empty($creditRes['ok']);
+            }
 
-            // Automatically validate the original full-VAT / free-shipping product cart!
-            if (!empty($creditRes['ok']) && $sourceCartId > 0) {
-                $this->completeSourceCartWithGiftCard($sourceCartId, $idCard);
+            if ($creditOk) {
+                HdGiftCardService::markPendingProcessed((int) $topup['id_pending']);
+
+                // Automatically validate the original full-VAT / free-shipping product cart!
+                if ($sourceCartId > 0) {
+                    $this->completeSourceCartWithGiftCard($sourceCartId, $idCard);
+                }
             }
         }
     }
@@ -942,6 +958,11 @@ class HDGiftCard extends PaymentModule
         }
 
         $order = new Order($orderId);
+        // Auto-reconcile if this order is already Paid in DB but still has an unprocessed pending purchase/topup (e.g. from v1.0.0)
+        if (Validate::isLoadedObject($order) && ($order->hasBeenPaid() || (int) $order->valid === 1)) {
+            $this->processPaidOrder($orderId, false);
+        }
+
         $issued = Db::getInstance()->getRow(
             'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . $orderId
         );
