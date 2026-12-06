@@ -239,7 +239,8 @@ class HdGiftCardService
             $where .= ' AND `status` = "pending"';
         }
         $row = Db::getInstance()->getRow(
-            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE ' . $where . ' ORDER BY `id_pending` DESC'
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE ' . $where . ' ORDER BY `id_pending` DESC',
+            false
         );
         return (is_array($row) && !empty($row)) ? $row : null;
     }
@@ -263,7 +264,8 @@ class HdGiftCardService
     public static function getPendingById($idPending)
     {
         $row = Db::getInstance()->getRow(
-            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE `id_pending` = ' . (int) $idPending
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE `id_pending` = ' . (int) $idPending,
+            false
         );
         return (is_array($row) && !empty($row)) ? $row : null;
     }
@@ -416,7 +418,8 @@ class HdGiftCardService
     public static function getCardById($idCard)
     {
         $row = Db::getInstance()->getRow(
-            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard,
+            false
         );
         return (is_array($row) && !empty($row)) ? self::refreshCardExpiration($row) : null;
     }
@@ -432,7 +435,8 @@ class HdGiftCardService
             return null;
         }
         $row = Db::getInstance()->getRow(
-            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `code` = "' . pSQL($clean) . '"'
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `code` = "' . pSQL($clean) . '"',
+            false
         );
         return (is_array($row) && !empty($row)) ? self::refreshCardExpiration($row) : null;
     }
@@ -507,9 +511,13 @@ class HdGiftCardService
         $db = Db::getInstance();
         $db->execute('START TRANSACTION');
         try {
-            $card = $db->getRow(
-                'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard . ' FOR UPDATE'
+            // IMPORTANT: Use executeS(..., true, false) — never getRow() — because Db::getRow() appends "LIMIT 1" AFTER "FOR UPDATE", causing a MySQL/MariaDB syntax error!
+            $rows = $db->executeS(
+                'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard . ' LIMIT 1 FOR UPDATE',
+                true,
+                false
             );
+            $card = (is_array($rows) && isset($rows[0])) ? $rows[0] : null;
             if (!is_array($card) || empty($card) || $card['status'] !== self::STATUS_ACTIVE) {
                 $db->execute('ROLLBACK');
                 return array('ok' => false, 'error' => 'Carte cadeau inactive ou introuvable.');
@@ -523,13 +531,20 @@ class HdGiftCardService
             $newBalance = max(0.0, round($balance - $amount, 2));
             $newStatus = ($newBalance <= 0.001) ? self::STATUS_USED : self::STATUS_ACTIVE;
 
-            $db->update('hdgiftcard_card', array(
+            $updOk = $db->update('hdgiftcard_card', array(
                 'remaining_amount' => $newBalance,
                 'status' => pSQL($newStatus),
                 'date_upd' => date('Y-m-d H:i:s'),
             ), '`id_card` = ' . (int) $idCard);
 
-            self::recordMovement(
+            if (!$updOk) {
+                $err = (string) $db->getMsgError();
+                $db->execute('ROLLBACK');
+                PrestaShopLogger::addLog('HDGiftCard debitCard update failed (card #' . (int) $idCard . '): ' . $err, 3, null, 'Order', (int) $idOrder);
+                return array('ok' => false, 'error' => 'Erreur SQL lors du débit de la carte cadeau.');
+            }
+
+            $movOk = self::recordMovement(
                 (int) $idCard,
                 (int) $idOrder,
                 self::MOVE_DEBIT,
@@ -537,11 +552,18 @@ class HdGiftCardService
                 $newBalance,
                 $note ?: ('Paiement commande #' . (int) $idOrder)
             );
+            if (!$movOk) {
+                $err = (string) $db->getMsgError();
+                $db->execute('ROLLBACK');
+                PrestaShopLogger::addLog('HDGiftCard debitCard movement insert failed (card #' . (int) $idCard . '): ' . $err, 3, null, 'Order', (int) $idOrder);
+                return array('ok' => false, 'error' => 'Erreur SQL lors de l’enregistrement du mouvement.');
+            }
 
             $db->execute('COMMIT');
             return array('ok' => true, 'new_balance' => $newBalance, 'status' => $newStatus);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $db->execute('ROLLBACK');
+            PrestaShopLogger::addLog('HDGiftCard debitCard exception (card #' . (int) $idCard . '): ' . $e->getMessage(), 3, null, 'Order', (int) $idOrder);
             return array('ok' => false, 'error' => $e->getMessage());
         }
     }
@@ -566,9 +588,13 @@ class HdGiftCardService
         $db = Db::getInstance();
         $db->execute('START TRANSACTION');
         try {
-            $card = $db->getRow(
-                'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard . ' FOR UPDATE'
+            // IMPORTANT: Use executeS(..., true, false) — never getRow() — because Db::getRow() appends "LIMIT 1" AFTER "FOR UPDATE"!
+            $rows = $db->executeS(
+                'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_card` = ' . (int) $idCard . ' LIMIT 1 FOR UPDATE',
+                true,
+                false
             );
+            $card = (is_array($rows) && isset($rows[0])) ? $rows[0] : null;
             if (!is_array($card) || empty($card) || $card['status'] === self::STATUS_CANCELLED) {
                 $db->execute('ROLLBACK');
                 return array('ok' => false, 'error' => 'Carte cadeau introuvable ou annulée.');
@@ -577,13 +603,20 @@ class HdGiftCardService
             $newBalance = round((float) $card['remaining_amount'] + $amount, 2);
             $newStatus = self::STATUS_ACTIVE;
 
-            $db->update('hdgiftcard_card', array(
+            $updOk = $db->update('hdgiftcard_card', array(
                 'remaining_amount' => $newBalance,
                 'status' => pSQL($newStatus),
                 'date_upd' => date('Y-m-d H:i:s'),
             ), '`id_card` = ' . (int) $idCard);
 
-            self::recordMovement(
+            if (!$updOk) {
+                $err = (string) $db->getMsgError();
+                $db->execute('ROLLBACK');
+                PrestaShopLogger::addLog('HDGiftCard creditCard update failed (card #' . (int) $idCard . '): ' . $err, 3, null, 'Order', (int) $idOrder);
+                return array('ok' => false, 'error' => 'Erreur SQL lors du crédit de la carte cadeau.');
+            }
+
+            $movOk = self::recordMovement(
                 (int) $idCard,
                 (int) $idOrder,
                 $type,
@@ -591,11 +624,18 @@ class HdGiftCardService
                 $newBalance,
                 $note ?: 'Crédit carte cadeau'
             );
+            if (!$movOk) {
+                $err = (string) $db->getMsgError();
+                $db->execute('ROLLBACK');
+                PrestaShopLogger::addLog('HDGiftCard creditCard movement insert failed (card #' . (int) $idCard . '): ' . $err, 3, null, 'Order', (int) $idOrder);
+                return array('ok' => false, 'error' => 'Erreur SQL lors de l’enregistrement du mouvement.');
+            }
 
             $db->execute('COMMIT');
             return array('ok' => true, 'new_balance' => $newBalance);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $db->execute('ROLLBACK');
+            PrestaShopLogger::addLog('HDGiftCard creditCard exception (card #' . (int) $idCard . '): ' . $e->getMessage(), 3, null, 'Order', (int) $idOrder);
             return array('ok' => false, 'error' => $e->getMessage());
         }
     }
@@ -607,10 +647,11 @@ class HdGiftCardService
      * @param float  $amount
      * @param float  $balanceAfter
      * @param string $note
+     * @return bool
      */
     public static function recordMovement($idCard, $idOrder, $type, $amount, $balanceAfter, $note)
     {
-        Db::getInstance()->insert('hdgiftcard_movement', array(
+        return (bool) Db::getInstance()->insert('hdgiftcard_movement', array(
             'id_card' => (int) $idCard,
             'id_order' => (int) $idOrder,
             'type' => pSQL($type),
@@ -741,7 +782,8 @@ class HdGiftCardService
         $row = Db::getInstance()->getRow(
             'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement`
              WHERE `id_order` = ' . (int) $idOrder . ' AND `type` = "debit"
-             ORDER BY `id_movement` DESC'
+             ORDER BY `id_movement` DESC',
+            false
         );
         return (is_array($row) && !empty($row)) ? $row : null;
     }
@@ -756,7 +798,8 @@ class HdGiftCardService
     {
         return (bool) Db::getInstance()->getValue(
             'SELECT `id_movement` FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement`
-             WHERE `id_order` = ' . (int) $idOrder . ' AND `type` = "refund" LIMIT 1'
+             WHERE `id_order` = ' . (int) $idOrder . ' AND `type` = "refund" LIMIT 1',
+            false
         );
     }
 

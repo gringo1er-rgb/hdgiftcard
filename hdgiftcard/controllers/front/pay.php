@@ -64,13 +64,15 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
             $row = HdGiftCardService::getPendingById($idPending);
             if (is_array($row) && !empty($row) && $row['kind'] === 'topup') {
                 $topupOrderId = (int) Db::getInstance()->getValue(
-                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $row['id_cart']
+                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $row['id_cart'],
+                    false
                 );
                 if ($topupOrderId > 0) {
                     $module->processPaidOrder($topupOrderId);
                 }
                 $finalOrderId = (int) Db::getInstance()->getValue(
-                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $row['source_cart_id']
+                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $row['source_cart_id'],
+                    false
                 );
                 if ($finalOrderId > 0) {
                     $finalOrder = new Order($finalOrderId);

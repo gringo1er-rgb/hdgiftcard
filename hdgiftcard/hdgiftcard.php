@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.1';
+        $this->version = '1.1.2';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -434,7 +434,8 @@ class HDGiftCard extends PaymentModule
             $card = HdGiftCardService::getCardById((int) $topupPending['id_card']);
             $sourceCartId = (int) $topupPending['source_cart_id'];
             $finalOrderId = (int) Db::getInstance()->getValue(
-                'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $sourceCartId
+                'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $sourceCartId,
+                false
             );
 
             $sourceTotal = 0.0;
@@ -605,7 +606,8 @@ class HDGiftCard extends PaymentModule
         $purchase = HdGiftCardService::getPendingByCartId($cartId, 'purchase', true);
         if ($purchase !== null) {
             $alreadyIssued = Db::getInstance()->getValue(
-                'SELECT `id_card` FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . (int) $order->id
+                'SELECT `id_card` FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . (int) $order->id,
+                false
             );
             if (!$alreadyIssued) {
                 $customer = new Customer((int) $order->id_customer);
@@ -650,7 +652,8 @@ class HDGiftCard extends PaymentModule
             // Idempotency guard: never credit the same top-up order twice!
             $alreadyCredited = (bool) Db::getInstance()->getValue(
                 'SELECT `id_movement` FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement`
-                 WHERE `id_card` = ' . $idCard . ' AND `id_order` = ' . (int) $order->id . ' AND `type` = "topup" LIMIT 1'
+                 WHERE `id_card` = ' . $idCard . ' AND `id_order` = ' . (int) $order->id . ' AND `type` = "topup" LIMIT 1',
+                false
             );
 
             $creditOk = true;
@@ -663,6 +666,15 @@ class HDGiftCard extends PaymentModule
                     'Complément carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
                 );
                 $creditOk = !empty($creditRes['ok']);
+                if (!$creditOk) {
+                    PrestaShopLogger::addLog(
+                        'HDGiftCard processPaidOrder credit failed for order #' . (int) $order->id . ': ' . (isset($creditRes['error']) ? $creditRes['error'] : 'unknown'),
+                        3,
+                        null,
+                        'Order',
+                        (int) $order->id
+                    );
+                }
             }
 
             if ($creditOk) {
@@ -670,7 +682,16 @@ class HDGiftCard extends PaymentModule
 
                 // Automatically validate the original full-VAT / free-shipping product cart!
                 if ($sourceCartId > 0) {
-                    $this->completeSourceCartWithGiftCard($sourceCartId, $idCard);
+                    $finalOrderId = $this->completeSourceCartWithGiftCard($sourceCartId, $idCard);
+                    if ($finalOrderId <= 0) {
+                        PrestaShopLogger::addLog(
+                            'HDGiftCard topup #' . (int) $order->id . ' credited card #' . $idCard . ' (+' . $topupAmount . ' EUR), but source cart #' . $sourceCartId . ' could not be auto-validated.',
+                            2,
+                            null,
+                            'Order',
+                            (int) $order->id
+                        );
+                    }
                 }
             }
         }
@@ -686,8 +707,8 @@ class HDGiftCard extends PaymentModule
      */
     public function completeSourceCartWithGiftCard($sourceCartId, $idCard)
     {
-        $sourceCart = new Cart((int) $sourceCartId);
-        if (!Validate::isLoadedObject($sourceCart) || $sourceCart->orderExists()) {
+        $sourceCartMeta = new Cart((int) $sourceCartId);
+        if (!Validate::isLoadedObject($sourceCartMeta) || $sourceCartMeta->orderExists()) {
             return 0;
         }
 
@@ -696,7 +717,7 @@ class HDGiftCard extends PaymentModule
             return 0;
         }
 
-        $customer = new Customer((int) $sourceCart->id_customer);
+        $customer = new Customer((int) $sourceCartMeta->id_customer);
         if (!Validate::isLoadedObject($customer)) {
             return 0;
         }
@@ -709,15 +730,18 @@ class HDGiftCard extends PaymentModule
         $prevLanguage = $ctx->language;
         $prevShop = $ctx->shop;
         $prevCountry = $ctx->country;
+        $prevLink = $ctx->link;
 
-        $ctx->shop = new Shop((int) ($sourceCart->id_shop ?: Configuration::get('PS_SHOP_DEFAULT')));
-        $ctx->language = new Language((int) ($sourceCart->id_lang ?: Configuration::get('PS_LANG_DEFAULT')));
-        $ctx->currency = new Currency((int) ($sourceCart->id_currency ?: Configuration::get('PS_CURRENCY_DEFAULT')));
+        $ctx->shop = new Shop((int) ($sourceCartMeta->id_shop ?: Configuration::get('PS_SHOP_DEFAULT')));
+        $ctx->language = new Language((int) ($sourceCartMeta->id_lang ?: Configuration::get('PS_LANG_DEFAULT')));
+        $ctx->currency = new Currency((int) ($sourceCartMeta->id_currency ?: Configuration::get('PS_CURRENCY_DEFAULT')));
         $ctx->customer = $customer;
-        $ctx->cart = $sourceCart;
+        if (!$ctx->link instanceof Link) {
+            $ctx->link = new Link();
+        }
 
-        if ((int) $sourceCart->id_address_delivery > 0) {
-            $addr = new Address((int) $sourceCart->id_address_delivery);
+        if ((int) $sourceCartMeta->id_address_delivery > 0) {
+            $addr = new Address((int) $sourceCartMeta->id_address_delivery);
             if (Validate::isLoadedObject($addr) && (int) $addr->id_country > 0) {
                 $ctx->country = new Country((int) $addr->id_country);
             }
@@ -726,6 +750,10 @@ class HDGiftCard extends PaymentModule
             $ctx->country = new Country((int) Configuration::get('PS_COUNTRY_DEFAULT'));
         }
 
+        // Instantiate a fresh Cart after Context hydration so tax/carrier/total calculation uses the exact customer & delivery country
+        $sourceCart = new Cart((int) $sourceCartId);
+        $ctx->cart = $sourceCart;
+
         $createdOrderId = 0;
         $debited = false;
         $totalToPay = 0.0;
@@ -733,6 +761,13 @@ class HDGiftCard extends PaymentModule
         try {
             $totalToPay = round((float) $sourceCart->getOrderTotal(true, Cart::BOTH), 2);
             if ($totalToPay <= 0 || round((float) $card['remaining_amount'], 2) + 0.001 < $totalToPay) {
+                PrestaShopLogger::addLog(
+                    'HDGiftCard completeSourceCartWithGiftCard skipped: cart #' . (int) $sourceCartId . ' total=' . $totalToPay . ' vs card #' . (int) $idCard . ' balance=' . $card['remaining_amount'],
+                    2,
+                    null,
+                    'Cart',
+                    (int) $sourceCartId
+                );
                 return 0;
             }
 
@@ -744,10 +779,18 @@ class HDGiftCard extends PaymentModule
                 'Paiement commande par carte cadeau ' . $card['code'] . ' (panier #' . $sourceCartId . ')'
             );
             if (empty($debit['ok'])) {
+                PrestaShopLogger::addLog(
+                    'HDGiftCard completeSourceCartWithGiftCard debit failed for cart #' . (int) $sourceCartId . ': ' . (isset($debit['error']) ? $debit['error'] : 'unknown'),
+                    3,
+                    null,
+                    'Cart',
+                    (int) $sourceCartId
+                );
                 return 0;
             }
             $debited = true;
 
+            $this->currentOrder = 0;
             $paidStateId = (int) Configuration::get('PS_OS_PAYMENT');
             $ok = $this->validateOrder(
                 (int) $sourceCart->id,
@@ -779,7 +822,14 @@ class HDGiftCard extends PaymentModule
                     );
                 }
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            PrestaShopLogger::addLog(
+                'HDGiftCard completeSourceCartWithGiftCard exception for cart #' . (int) $sourceCartId . ': ' . $e->getMessage(),
+                3,
+                null,
+                'Cart',
+                (int) $sourceCartId
+            );
             $createdOrderId = 0;
         } finally {
             // Restore original Context
@@ -789,6 +839,7 @@ class HDGiftCard extends PaymentModule
             $ctx->language = $prevLanguage;
             $ctx->shop = $prevShop;
             $ctx->country = $prevCountry;
+            $ctx->link = $prevLink;
         }
 
         // Rollback gift card debit if order validation failed
@@ -807,25 +858,34 @@ class HDGiftCard extends PaymentModule
 
     public function hookDisplayHeader()
     {
-        $this->context->controller->registerStylesheet(
-            'module-hdgiftcard-front',
-            'modules/' . $this->name . '/views/css/front.css',
-            array('media' => 'all', 'priority' => 150)
-        );
-        $this->context->controller->registerJavascript(
-            'module-hdgiftcard-front',
-            'modules/' . $this->name . '/views/js/front.js',
-            array('position' => 'bottom', 'priority' => 150)
-        );
+        $cfg = HdGiftCardService::getConfig();
+        $phpSelf = isset($this->context->controller->php_self) ? (string) $this->context->controller->php_self : '';
+        $moduleName = (string) Tools::getValue('module');
 
         // If visitor lands on the virtual Gift Card product page, smoothly redirect to the interactive configurator!
-        $cfg = HdGiftCardService::getConfig();
         if (
-            isset($this->context->controller->php_self)
-            && $this->context->controller->php_self === 'product'
+            $phpSelf === 'product'
             && (int) Tools::getValue('id_product') === $cfg['product_buy_id']
         ) {
             Tools::redirect($this->context->link->getModuleLink($this->name, 'buy', array(), true));
+        }
+
+        // Load CSS/JS strictly on pages where HDGiftCard renders UI (never on regular product or category pages!)
+        $needsAssets = ($moduleName === $this->name)
+            || ($phpSelf === 'index' && $cfg['show_on_home'])
+            || in_array($phpSelf, array('cart', 'order', 'order-confirmation', 'cms', 'my-account'), true);
+
+        if ($needsAssets) {
+            $this->context->controller->registerStylesheet(
+                'module-hdgiftcard-front',
+                'modules/' . $this->name . '/views/css/front.css',
+                array('media' => 'all', 'priority' => 150)
+            );
+            $this->context->controller->registerJavascript(
+                'module-hdgiftcard-front',
+                'modules/' . $this->name . '/views/js/front.js',
+                array('position' => 'bottom', 'priority' => 150)
+            );
         }
     }
 
@@ -964,14 +1024,17 @@ class HDGiftCard extends PaymentModule
         }
 
         $issued = Db::getInstance()->getRow(
-            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . $orderId
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . $orderId,
+            false
         );
         $movements = Db::getInstance()->executeS(
             'SELECT m.*, c.`code`, c.`remaining_amount`, c.`pdf_token`
              FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement` m
              INNER JOIN `' . _DB_PREFIX_ . 'hdgiftcard_card` c ON c.`id_card` = m.`id_card`
              WHERE m.`id_order` = ' . $orderId . '
-             ORDER BY m.`id_movement` ASC'
+             ORDER BY m.`id_movement` ASC',
+            true,
+            false
         );
 
         $topupInfo = null;
@@ -980,16 +1043,21 @@ class HDGiftCard extends PaymentModule
             if ($tp !== null) {
                 $scId = (int) $tp['source_cart_id'];
                 $finalOrderId = (int) Db::getInstance()->getValue(
-                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $scId
+                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $scId,
+                    false
                 );
                 $linkedCard = HdGiftCardService::getCardById((int) $tp['id_card']);
                 $scTotal = 0.0;
                 $scItems = 0;
                 if ($scId > 0) {
-                    $sc = new Cart($scId);
-                    if (Validate::isLoadedObject($sc)) {
-                        $scItems = count($sc->getProducts());
-                        $scTotal = round((float) $sc->getOrderTotal(true, Cart::BOTH), 2);
+                    try {
+                        $sc = new Cart($scId);
+                        if (Validate::isLoadedObject($sc)) {
+                            $scItems = count($sc->getProducts());
+                            $scTotal = round((float) $sc->getOrderTotal(true, Cart::BOTH), 2);
+                        }
+                    } catch (Throwable $e) {
+                        $scTotal = 0.0;
                     }
                 }
                 $topupInfo = array(
