@@ -30,13 +30,39 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
             return;
         }
 
-        // Manual resume endpoint if an async bank IPN finalized right after redirect
+        // 1-click restore of the saved original product cart (e.g. if customer chose bankwire/check or wants to change payment method)
+        if (Tools::getValue('action') === 'restore_cart') {
+            $idPending = (int) Tools::getValue('id_pending');
+            $row = HdGiftCardService::getPendingById($idPending);
+            if ($row && $row['kind'] === 'topup' && (int) $row['source_cart_id'] > 0) {
+                $sourceCart = new Cart((int) $row['source_cart_id']);
+                $loggedId = ($this->context->customer && $this->context->customer->isLogged())
+                    ? (int) $this->context->customer->id
+                    : 0;
+
+                if (
+                    Validate::isLoadedObject($sourceCart)
+                    && !$sourceCart->orderExists()
+                    && ($loggedId === 0 || (int) $sourceCart->id_customer === $loggedId)
+                ) {
+                    $this->context->cart = $sourceCart;
+                    $this->context->cookie->id_cart = (int) $sourceCart->id;
+                    $this->context->cookie->write();
+                    $this->success[] = 'Votre panier initial a bien été restauré ! Vous pouvez le modifier ou choisir un autre mode de règlement.';
+                    $this->redirectWithNotifications($this->context->link->getPageLink('cart', true, null, array('action' => 'show')));
+                    return;
+                }
+            }
+            $this->errors[] = 'Ce panier initial a déjà été converti en commande ou n’est plus disponible.';
+            $this->redirectWithNotifications($this->context->link->getPageLink('history', true));
+            return;
+        }
+
+        // Manual resume endpoint if an async bank IPN or Back-Office bankwire validation completed
         if (Tools::getValue('action') === 'resume') {
             $idPending = (int) Tools::getValue('id_pending');
-            $row = Db::getInstance()->getRow(
-                'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE `id_pending` = ' . $idPending . ' AND `kind` = "topup"'
-            );
-            if (is_array($row) && !empty($row)) {
+            $row = HdGiftCardService::getPendingById($idPending);
+            if (is_array($row) && !empty($row) && $row['kind'] === 'topup') {
                 $topupOrderId = (int) Db::getInstance()->getValue(
                     'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $row['id_cart']
                 );
@@ -62,6 +88,9 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
                     ));
                     return;
                 }
+                $this->errors[] = 'Le paiement de votre complément n’est pas encore validé par la boutique / la banque. Dès sa validation, votre commande initiale sera créée automatiquement.';
+                $this->redirectWithNotifications($this->context->link->getModuleLink('hdgiftcard', 'balance', array(), true));
+                return;
             }
             Tools::redirect($this->context->link->getPageLink('history', true));
             return;

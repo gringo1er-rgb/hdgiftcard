@@ -34,6 +34,46 @@
     {/if}
   </div>
 
+  {if !empty($hdgc_pending_topups)}
+    <div class="hdgc-balance-box" style="margin-top:24px;border-left:4px solid var(--hdgc-secondary);">
+      <h3>Panier(s) sauvegardé(s) en attente de complément</h3>
+      <p style="font-size:0.9rem;color:#555;margin-bottom:14px;">
+        Dès que le paiement de votre complément (virement, chèque ou banque) est validé, votre panier initial est automatiquement transformé en commande. Vous pouvez aussi restaurer votre panier à tout moment si vous souhaitez le modifier ou changer de mode de règlement.
+      </p>
+      <div class="table-responsive">
+        <table class="table table-striped">
+          <thead>
+            <tr><th>Panier initial</th><th>Carte utilisée</th><th>Complément</th><th>Statut complément</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            {foreach from=$hdgc_pending_topups item=pt}
+              <tr>
+                <td><strong>#{$pt.source_cart_id|intval}</strong> ({$pt.source_items_count|intval} article(s) — <strong>{$pt.source_total|number_format:2:',':' '} €</strong>)</td>
+                <td><code>{$pt.code|escape:'html':'UTF-8'}</code></td>
+                <td>{$pt.amount|number_format:2:',':' '} €{if $pt.topup_payment}<br><small>{$pt.topup_payment|escape:'html':'UTF-8'}</small>{/if}</td>
+                <td>
+                  {if $pt.topup_paid}
+                    <span class="badge badge-success">Complément payé</span>
+                  {elseif $pt.topup_order_id > 0}
+                    <span class="badge badge-warning">En attente de règlement (cmd #{$pt.topup_order_id|intval})</span>
+                  {else}
+                    <span class="badge badge-secondary">Complément non finalisé</span>
+                  {/if}
+                </td>
+                <td style="white-space:nowrap;">
+                  <a href="{$pt.restore_url|escape:'html':'UTF-8'}" class="hdgc-outline-btn" style="padding:6px 12px;font-size:0.84rem;">Retrouver mon panier</a>
+                  {if $pt.topup_order_id > 0}
+                    <a href="{$pt.resume_url|escape:'html':'UTF-8'}" class="hdgc-submit-btn" style="width:auto;padding:7px 12px;font-size:0.84rem;">Finaliser</a>
+                  {/if}
+                </td>
+              </tr>
+            {/foreach}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {/if}
+
   {if !empty($hdgc_my_cards)}
     <div class="hdgc-balance-box" style="margin-top:24px;">
       <h3>Mes cartes cadeaux</h3>

@@ -42,6 +42,7 @@ class HdgiftcardBalanceModuleFrontController extends ModuleFrontController
         }
 
         $myCards = array();
+        $pendingTopups = array();
         if ($this->context->customer && $this->context->customer->isLogged()) {
             $myCards = HdGiftCardService::getCustomerCards(
                 (int) $this->context->customer->id,
@@ -57,6 +58,23 @@ class HdgiftcardBalanceModuleFrontController extends ModuleFrontController
                 );
             }
             unset($mc);
+
+            $pendingTopups = HdGiftCardService::getCustomerPendingTopups((int) $this->context->customer->id);
+            foreach ($pendingTopups as &$pt) {
+                $pt['restore_url'] = $this->context->link->getModuleLink(
+                    'hdgiftcard',
+                    'pay',
+                    array('action' => 'restore_cart', 'id_pending' => (int) $pt['id_pending']),
+                    true
+                );
+                $pt['resume_url'] = $this->context->link->getModuleLink(
+                    'hdgiftcard',
+                    'pay',
+                    array('action' => 'resume', 'id_pending' => (int) $pt['id_pending']),
+                    true
+                );
+            }
+            unset($pt);
         }
 
         $this->context->smarty->assign(array(
@@ -65,6 +83,7 @@ class HdgiftcardBalanceModuleFrontController extends ModuleFrontController
             'hdgc_checked_card' => $checkedCard,
             'hdgc_check_error' => $checkError,
             'hdgc_my_cards' => $myCards,
+            'hdgc_pending_topups' => $pendingTopups,
             'hdgc_buy_url' => $this->context->link->getModuleLink('hdgiftcard', 'buy', array(), true),
             'hdgc_balance_url' => $this->context->link->getModuleLink('hdgiftcard', 'balance', array(), true),
         ));

@@ -256,6 +256,70 @@ class HdGiftCardService
         );
     }
 
+    /**
+     * @param int $idPending
+     * @return array|null
+     */
+    public static function getPendingById($idPending)
+    {
+        $row = Db::getInstance()->getRow(
+            'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` WHERE `id_pending` = ' . (int) $idPending
+        );
+        return (is_array($row) && !empty($row)) ? $row : null;
+    }
+
+    /**
+     * Return saved source carts awaiting top-up confirmation for a logged-in customer.
+     *
+     * @param int $idCustomer
+     * @return array
+     */
+    public static function getCustomerPendingTopups($idCustomer)
+    {
+        if ((int) $idCustomer <= 0) {
+            return array();
+        }
+        $rows = Db::getInstance()->executeS(
+            'SELECT p.*, c.`code`, c.`remaining_amount`,
+                    o_topup.`id_order` AS `topup_order_id`,
+                    o_topup.`payment` AS `topup_payment`,
+                    o_final.`id_order` AS `final_order_id`
+             FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` p
+             INNER JOIN `' . _DB_PREFIX_ . 'cart` sc ON sc.`id_cart` = p.`source_cart_id`
+             LEFT JOIN `' . _DB_PREFIX_ . 'hdgiftcard_card` c ON c.`id_card` = p.`id_card`
+             LEFT JOIN `' . _DB_PREFIX_ . 'orders` o_topup ON o_topup.`id_cart` = p.`id_cart`
+             LEFT JOIN `' . _DB_PREFIX_ . 'orders` o_final ON o_final.`id_cart` = p.`source_cart_id`
+             WHERE p.`kind` = "topup"
+               AND sc.`id_customer` = ' . (int) $idCustomer . '
+               AND o_final.`id_order` IS NULL
+             ORDER BY p.`id_pending` DESC
+             LIMIT 10'
+        );
+        if (!is_array($rows)) {
+            return array();
+        }
+        $out = array();
+        foreach ($rows as $r) {
+            $sc = new Cart((int) $r['source_cart_id']);
+            if (!Validate::isLoadedObject($sc) || $sc->orderExists()) {
+                continue;
+            }
+            $prods = $sc->getProducts();
+            if (empty($prods)) {
+                continue;
+            }
+            $r['source_items_count'] = count($prods);
+            $r['source_total'] = round((float) $sc->getOrderTotal(true, Cart::BOTH), 2);
+            $r['topup_paid'] = false;
+            if ((int) $r['topup_order_id'] > 0) {
+                $to = new Order((int) $r['topup_order_id']);
+                $r['topup_paid'] = Validate::isLoadedObject($to) && $to->hasBeenPaid();
+            }
+            $out[] = $r;
+        }
+        return $out;
+    }
+
     /* =========================================================================
      * CARDS & LEDGER (TRANSACTIONAL & VAT-COMPLIANT)
      * ========================================================================= */

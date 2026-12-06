@@ -3,6 +3,19 @@
     <h3 class="card-header-title">HDGiftCard — Mouvements &amp; Cartes cadeaux liés</h3>
   </div>
   <div class="card-body">
+    {if $hdgc_topup_info}
+      <div class="alert {if $hdgc_topup_info.final_order_id > 0}alert-success{else}alert-info{/if}">
+        <strong>Complément de carte cadeau ({$hdgc_topup_info.card_code|escape:'html':'UTF-8'}) : +{$hdgc_topup_info.topup_amount|number_format:2:',':' '} € (TVA 0 %)</strong><br>
+        Panier produits initial sauvegardé : <strong>#{$hdgc_topup_info.source_cart_id|intval}</strong>
+        ({$hdgc_topup_info.source_items|intval} article(s) — <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} € TTC</strong>).<br>
+        {if $hdgc_topup_info.final_order_id > 0}
+          ✅ La commande produits initiale <strong>#{$hdgc_topup_info.final_order_id|intval}</strong> a été automatiquement validée et payée par la carte cadeau !
+        {else}
+          ⏳ <strong>Action attendue :</strong> dès que vous passez cette commande de complément au statut <em>Paiement accepté</em>, la carte cadeau sera créditée et la commande produits de <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} €</strong> sera créée automatiquement.
+        {/if}
+      </div>
+    {/if}
+
     {if $hdgc_issued}
       <p>
         <strong>Carte émise :</strong> <code>{$hdgc_issued.code|escape:'html':'UTF-8'}</code>
@@ -11,6 +24,7 @@
         · <a href="{$hdgc_pdf_url|escape:'html':'UTF-8'}" target="_blank" rel="noopener">PDF ↗</a>
       </p>
     {/if}
+
     {if !empty($hdgc_movements)}
       <table class="table table-condensed table-striped mb-0">
         <thead><tr><th>Date</th><th>Code</th><th>Type</th><th>Montant</th><th>Solde après</th><th>Libellé</th></tr></thead>

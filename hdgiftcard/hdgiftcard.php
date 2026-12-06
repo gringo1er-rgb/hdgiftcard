@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.0.0';
+        $this->version = '1.1.0';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -56,6 +56,7 @@ class HDGiftCard extends PaymentModule
             && $this->registerHook('displayHeader')
             && $this->registerHook('displayHome')
             && $this->registerHook('displayCustomerAccount')
+            && $this->registerHook('displayShoppingCartFooter')
             && $this->registerHook('actionOutputHTMLBefore')
             && $this->registerHook('actionOrderStatusPostUpdate')
             && $this->registerHook('actionPaymentConfirmation')
@@ -425,19 +426,44 @@ class HDGiftCard extends PaymentModule
         // 1. Check if this order was a universal mixed-payment TOP-UP order
         $topupPending = HdGiftCardService::getPendingByCartId((int) $order->id_cart, 'topup', false);
         if ($topupPending !== null) {
-            // If paid and not yet auto-processed, process right away so customer gets instant confirmation
-            $this->processPaidOrder((int) $order->id);
+            // If already paid (e.g. CB/PayPal synchronous) and not yet auto-processed, finalize right away
+            if ($order->hasBeenPaid()) {
+                $this->processPaidOrder((int) $order->id);
+            }
 
             $card = HdGiftCardService::getCardById((int) $topupPending['id_card']);
+            $sourceCartId = (int) $topupPending['source_cart_id'];
             $finalOrderId = (int) Db::getInstance()->getValue(
-                'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . (int) $topupPending['source_cart_id']
+                'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $sourceCartId
             );
+
+            $sourceTotal = 0.0;
+            $sourceItemsCount = 0;
+            $sourceCartStillOpen = false;
+            if ($finalOrderId <= 0 && $sourceCartId > 0) {
+                $sc = new Cart($sourceCartId);
+                if (Validate::isLoadedObject($sc) && !$sc->orderExists()) {
+                    $prods = $sc->getProducts();
+                    $sourceItemsCount = count($prods);
+                    $sourceTotal = round((float) $sc->getOrderTotal(true, Cart::BOTH), 2);
+                    $sourceCartStillOpen = ($sourceItemsCount > 0);
+                }
+            }
 
             $this->context->smarty->assign(array(
                 'hdgc_mode' => 'topup',
                 'hdgc_card' => $card,
+                'hdgc_topup_amount' => (float) $topupPending['amount'],
+                'hdgc_topup_paid' => (bool) $order->hasBeenPaid(),
+                'hdgc_topup_payment' => (string) $order->payment,
+                'hdgc_source_cart_id' => $sourceCartId,
+                'hdgc_source_cart_open' => $sourceCartStillOpen,
+                'hdgc_source_total' => $sourceTotal,
+                'hdgc_source_items_count' => $sourceItemsCount,
                 'hdgc_final_order_id' => $finalOrderId,
                 'hdgc_final_order_url' => $this->context->link->getPageLink('history', true),
+                'hdgc_balance_url' => $this->context->link->getModuleLink($this->name, 'balance', array(), true),
+                'hdgc_restore_url' => $this->context->link->getModuleLink($this->name, 'pay', array('action' => 'restore_cart', 'id_pending' => (int) $topupPending['id_pending']), true),
                 'hdgc_resume_url' => $this->context->link->getModuleLink($this->name, 'pay', array('action' => 'resume', 'id_pending' => (int) $topupPending['id_pending']), true),
             ));
             return $this->fetch('module:hdgiftcard/views/templates/hook/order_confirmation.tpl');
@@ -636,6 +662,7 @@ class HDGiftCard extends PaymentModule
 
     /**
      * Validate the original product cart using the gift card balance (full 100% VAT & free shipping intact!).
+     * Safely hydrates Context so it works identically from Front-Office, async bank IPN, AND Back-Office (bankwire/check validation)!
      *
      * @param int $sourceCartId
      * @param int $idCard
@@ -653,26 +680,59 @@ class HDGiftCard extends PaymentModule
             return 0;
         }
 
-        $totalToPay = round((float) $sourceCart->getOrderTotal(true, Cart::BOTH), 2);
-        if ($totalToPay <= 0 || round((float) $card['remaining_amount'], 2) + 0.001 < $totalToPay) {
-            return 0;
-        }
-
-        // Debit card transactionally BEFORE validating order
-        $debit = HdGiftCardService::debitCard(
-            (int) $card['id_card'],
-            $totalToPay,
-            0,
-            'Paiement commande par carte cadeau ' . $card['code'] . ' (panier #' . $sourceCartId . ')'
-        );
-        if (empty($debit['ok'])) {
-            return 0;
-        }
-
         $customer = new Customer((int) $sourceCart->id_customer);
-        $paidStateId = (int) Configuration::get('PS_OS_PAYMENT');
+        if (!Validate::isLoadedObject($customer)) {
+            return 0;
+        }
+
+        // Hydrate PrestaShop Context cleanly (critical when triggered from Back-Office on bankwire/check confirmation!)
+        $ctx = Context::getContext();
+        $prevCart = $ctx->cart;
+        $prevCustomer = $ctx->customer;
+        $prevCurrency = $ctx->currency;
+        $prevLanguage = $ctx->language;
+        $prevShop = $ctx->shop;
+        $prevCountry = $ctx->country;
+
+        $ctx->shop = new Shop((int) ($sourceCart->id_shop ?: Configuration::get('PS_SHOP_DEFAULT')));
+        $ctx->language = new Language((int) ($sourceCart->id_lang ?: Configuration::get('PS_LANG_DEFAULT')));
+        $ctx->currency = new Currency((int) ($sourceCart->id_currency ?: Configuration::get('PS_CURRENCY_DEFAULT')));
+        $ctx->customer = $customer;
+        $ctx->cart = $sourceCart;
+
+        if ((int) $sourceCart->id_address_delivery > 0) {
+            $addr = new Address((int) $sourceCart->id_address_delivery);
+            if (Validate::isLoadedObject($addr) && (int) $addr->id_country > 0) {
+                $ctx->country = new Country((int) $addr->id_country);
+            }
+        }
+        if (!$ctx->country instanceof Country || !Validate::isLoadedObject($ctx->country)) {
+            $ctx->country = new Country((int) Configuration::get('PS_COUNTRY_DEFAULT'));
+        }
+
+        $createdOrderId = 0;
+        $debited = false;
+        $totalToPay = 0.0;
 
         try {
+            $totalToPay = round((float) $sourceCart->getOrderTotal(true, Cart::BOTH), 2);
+            if ($totalToPay <= 0 || round((float) $card['remaining_amount'], 2) + 0.001 < $totalToPay) {
+                return 0;
+            }
+
+            // Debit card transactionally BEFORE validating order
+            $debit = HdGiftCardService::debitCard(
+                (int) $card['id_card'],
+                $totalToPay,
+                0,
+                'Paiement commande par carte cadeau ' . $card['code'] . ' (panier #' . $sourceCartId . ')'
+            );
+            if (empty($debit['ok'])) {
+                return 0;
+            }
+            $debited = true;
+
+            $paidStateId = (int) Configuration::get('PS_OS_PAYMENT');
             $ok = $this->validateOrder(
                 (int) $sourceCart->id,
                 $paidStateId,
@@ -684,37 +744,45 @@ class HDGiftCard extends PaymentModule
                 false,
                 (string) $customer->secure_key
             );
+
+            if ($ok && (int) $this->currentOrder > 0) {
+                $createdOrderId = (int) $this->currentOrder;
+
+                Db::getInstance()->execute(
+                    'UPDATE `' . _DB_PREFIX_ . 'hdgiftcard_movement`
+                     SET `id_order` = ' . $createdOrderId . ', `note` = "' . pSQL('Paiement commande #' . $createdOrderId . ' par carte cadeau ' . $card['code']) . '"
+                     WHERE `id_card` = ' . (int) $card['id_card'] . ' AND `id_order` = 0 AND `type` = "debit"
+                     ORDER BY `id_movement` DESC LIMIT 1'
+                );
+
+                if ((int) $card['id_customer_owner'] === 0 && (int) $sourceCart->id_customer > 0) {
+                    Db::getInstance()->update(
+                        'hdgiftcard_card',
+                        array('id_customer_owner' => (int) $sourceCart->id_customer),
+                        '`id_card` = ' . (int) $card['id_card']
+                    );
+                }
+            }
         } catch (Exception $e) {
-            $ok = false;
+            $createdOrderId = 0;
+        } finally {
+            // Restore original Context
+            $ctx->cart = $prevCart;
+            $ctx->customer = $prevCustomer;
+            $ctx->currency = $prevCurrency;
+            $ctx->language = $prevLanguage;
+            $ctx->shop = $prevShop;
+            $ctx->country = $prevCountry;
         }
 
-        if (!$ok || (int) $this->currentOrder <= 0) {
-            // Rollback gift card debit if order validation failed
+        // Rollback gift card debit if order validation failed
+        if ($debited && $createdOrderId <= 0) {
             HdGiftCardService::creditCard(
                 (int) $card['id_card'],
                 $totalToPay,
                 HdGiftCardService::MOVE_REFUND,
                 0,
                 'Annulation technique débit panier #' . $sourceCartId
-            );
-            return 0;
-        }
-
-        $createdOrderId = (int) $this->currentOrder;
-
-        // Link movement & card owner to the created order ID
-        Db::getInstance()->execute(
-            'UPDATE `' . _DB_PREFIX_ . 'hdgiftcard_movement`
-             SET `id_order` = ' . $createdOrderId . ', `note` = "' . pSQL('Paiement commande #' . $createdOrderId . ' par carte cadeau ' . $card['code']) . '"
-             WHERE `id_card` = ' . (int) $card['id_card'] . ' AND `id_order` = 0 AND `type` = "debit"
-             ORDER BY `id_movement` DESC LIMIT 1'
-        );
-
-        if ((int) $card['id_customer_owner'] === 0 && (int) $sourceCart->id_customer > 0) {
-            Db::getInstance()->update(
-                'hdgiftcard_card',
-                array('id_customer_owner' => (int) $sourceCart->id_customer),
-                '`id_card` = ' . (int) $card['id_card']
             );
         }
 
@@ -768,6 +836,47 @@ class HDGiftCard extends PaymentModule
         ));
 
         return $this->fetch('module:hdgiftcard/views/templates/hook/customer_account.tpl');
+    }
+
+    public function hookDisplayShoppingCartFooter()
+    {
+        if (!$this->context->customer || !$this->context->customer->isLogged()) {
+            return '';
+        }
+
+        $pendingTopups = HdGiftCardService::getCustomerPendingTopups((int) $this->context->customer->id);
+        if (empty($pendingTopups)) {
+            return '';
+        }
+
+        // Only show if the current active cart is NOT already the saved source cart
+        $currentCartId = ($this->context->cart instanceof Cart) ? (int) $this->context->cart->id : 0;
+        $filtered = array();
+        foreach ($pendingTopups as $pt) {
+            if ((int) $pt['source_cart_id'] === $currentCartId) {
+                continue;
+            }
+            $pt['restore_url'] = $this->context->link->getModuleLink(
+                $this->name,
+                'pay',
+                array('action' => 'restore_cart', 'id_pending' => (int) $pt['id_pending']),
+                true
+            );
+            $pt['resume_url'] = $this->context->link->getModuleLink(
+                $this->name,
+                'pay',
+                array('action' => 'resume', 'id_pending' => (int) $pt['id_pending']),
+                true
+            );
+            $filtered[] = $pt;
+        }
+
+        if (empty($filtered)) {
+            return '';
+        }
+
+        $this->context->smarty->assign(array('hdgc_pending_topups' => $filtered));
+        return $this->fetch('module:hdgiftcard/views/templates/hook/cart_restore_banner.tpl');
     }
 
     /**
@@ -832,6 +941,7 @@ class HDGiftCard extends PaymentModule
             return '';
         }
 
+        $order = new Order($orderId);
         $issued = Db::getInstance()->getRow(
             'SELECT * FROM `' . _DB_PREFIX_ . 'hdgiftcard_card` WHERE `id_order_source` = ' . $orderId
         );
@@ -843,7 +953,37 @@ class HDGiftCard extends PaymentModule
              ORDER BY m.`id_movement` ASC'
         );
 
-        if (empty($issued) && empty($movements)) {
+        $topupInfo = null;
+        if (Validate::isLoadedObject($order)) {
+            $tp = HdGiftCardService::getPendingByCartId((int) $order->id_cart, 'topup', false);
+            if ($tp !== null) {
+                $scId = (int) $tp['source_cart_id'];
+                $finalOrderId = (int) Db::getInstance()->getValue(
+                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $scId
+                );
+                $linkedCard = HdGiftCardService::getCardById((int) $tp['id_card']);
+                $scTotal = 0.0;
+                $scItems = 0;
+                if ($scId > 0) {
+                    $sc = new Cart($scId);
+                    if (Validate::isLoadedObject($sc)) {
+                        $scItems = count($sc->getProducts());
+                        $scTotal = round((float) $sc->getOrderTotal(true, Cart::BOTH), 2);
+                    }
+                }
+                $topupInfo = array(
+                    'card_code' => $linkedCard ? $linkedCard['code'] : ('#' . (int) $tp['id_card']),
+                    'topup_amount' => (float) $tp['amount'],
+                    'source_cart_id' => $scId,
+                    'source_total' => $scTotal,
+                    'source_items' => $scItems,
+                    'final_order_id' => $finalOrderId,
+                    'status' => (string) $tp['status'],
+                );
+            }
+        }
+
+        if (empty($issued) && empty($movements) && $topupInfo === null) {
             return '';
         }
 
@@ -861,6 +1001,7 @@ class HDGiftCard extends PaymentModule
         $this->context->smarty->assign(array(
             'hdgc_issued' => is_array($issued) ? $issued : null,
             'hdgc_movements' => is_array($movements) ? $movements : array(),
+            'hdgc_topup_info' => $topupInfo,
             'hdgc_pdf_url' => $pdfUrl,
         ));
 
