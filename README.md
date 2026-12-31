@@ -31,6 +31,13 @@ Téléchargez l'archive `hdgiftcard-vX.Y.Z.zip` depuis l'onglet **Releases** et 
 
 ## Historique des versions
 
+### v1.2.0
+- **Architecture comptable sans doublon en paiement mixte** :
+  - Création d'un statut PrestaShop dédié **`Complément panier — Transféré (hors CA)`** (`logable = 0`, `paid = 0`, `invoice = 0` → `valid = 0`) appliqué automatiquement à la commande technique de complément une fois la commande produits finale créée, afin que le tableau de bord PrestaShop et les extractions comptables ne comptent jamais le complément deux fois.
+  - Ventilation exacte des 2 paiements dans `ps_order_payment` (et `ps_order_invoice_payment`) sur la commande produits finale : part **Carte cadeau** (montant réellement débité) + part **Complément** (CB / PayPal / virement / chèque), sans aller-retour artificiel dans le journal comptable HDGiftCard.
+  - Script de mise à jour (`upgrade-1.2.0.php`) créant le statut et réconciliant automatiquement les commandes de complément déjà transférées.
+- **Correctif PDF TCPDF** (v1.1.6) : correction de l'affichage `&AMP;` sur les thématiques contenant `&` (*Célébration & Mariage*, *Fêtes & Noël*…) via `mb_strtoupper()` avant `htmlspecialchars()`, suppression des en-têtes/pieds TCPDF par défaut et harmonisation du texte d'aide PDF.
+
 ### v1.1.5
 - Déclaration automatique d'URLs SEO propres multilingues dans `ps_meta` (`module-hdgiftcard-buy` → `/carte-cadeau`, `/gift-card`, `/cadeaukaart`… et `module-hdgiftcard-balance` → `/solde-carte-cadeau`, `/gift-card-balance`…) avec gestion anti-conflit.
 - Pages directement sélectionnables dans les menus / MegaMenus PrestaShop et personnalisables par langue dans **Paramètres de la boutique → Trafic et SEO** (`upgrade-1.1.5.php`).

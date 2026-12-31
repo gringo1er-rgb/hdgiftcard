@@ -9,9 +9,9 @@
         Panier produits initial sauvegardé : <strong>#{$hdgc_topup_info.source_cart_id|intval}</strong>
         ({$hdgc_topup_info.source_items|intval} article(s) — <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} € TTC</strong>).<br>
         {if $hdgc_topup_info.final_order_id > 0}
-          ✅ La commande produits initiale <strong>#{$hdgc_topup_info.final_order_id|intval}</strong> a été automatiquement validée et payée par la carte cadeau !
+          ✅ La commande produits finale <strong>#{$hdgc_topup_info.final_order_id|intval}</strong> a été validée avec le détail exact des 2 règlements (Carte cadeau + complément). Cette commande technique est passée en statut <em>Complément panier — Transféré (hors CA)</em> (<code>valid = 0</code>) afin d’éviter tout doublon dans les extractions comptables.
         {else}
-          ⏳ <strong>Action attendue :</strong> dès que vous passez cette commande de complément au statut <em>Paiement accepté</em>, la carte cadeau sera créditée et la commande produits de <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} €</strong> sera créée automatiquement.
+          ⏳ <strong>Action attendue :</strong> dès que vous passez cette commande de complément au statut <em>Paiement accepté</em>, la commande produits de <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} €</strong> sera créée automatiquement avec les 2 paiements (Carte cadeau + complément), et cette commande technique basculera automatiquement en statut hors CA.
         {/if}
       </div>
     {/if}

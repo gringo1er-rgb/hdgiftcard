@@ -20,11 +20,14 @@ class HDGiftCard extends PaymentModule
     /** @var bool Prevent duplicate admin order box rendering */
     private static $adminOrderRendered = false;
 
+    /** @var array Prevent recursive hook execution when transitioning technical top-up orders */
+    private static $transferringOrderIds = array();
+
     public function __construct()
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.5';
+        $this->version = '1.2.0';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -49,6 +52,7 @@ class HDGiftCard extends PaymentModule
             && $this->installDefaultConfig()
             && $this->installDefaultDesigns()
             && $this->ensureVirtualProducts()
+            && $this->ensureTransferredOrderState()
             && $this->installSeoRoutes()
             && $this->installAdminTab()
             && $this->registerHook('paymentOptions')
@@ -361,6 +365,190 @@ class HDGiftCard extends PaymentModule
         StockAvailable::setProductOutOfStock((int) $product->id, 1);
 
         return (int) $product->id;
+    }
+
+    /**
+     * Create (or retrieve) the dedicated non-revenue PrestaShop OrderState used for technical mixed-payment
+     * complement orders once their amount has been transferred onto the final full-VAT product order.
+     * Because logable=0 and paid=0, PrestaShop sets valid=0 so Dashboard & accounting exports NEVER double-count it!
+     *
+     * @return int OrderState ID
+     */
+    public function ensureTransferredOrderState()
+    {
+        $existingId = (int) Configuration::get('HDGIFTCARD_OS_TOPUP_TRANSFERRED');
+        if ($existingId > 0) {
+            $os = new OrderState($existingId);
+            if (Validate::isLoadedObject($os) && !(int) $os->deleted) {
+                return $existingId;
+            }
+        }
+
+        $os = new OrderState();
+        $os->module_name = $this->name;
+        $os->color = '#607D8B';
+        $os->unremovable = 1;
+        $os->hidden = 0;
+        $os->send_email = 0;
+        $os->delivery = 0;
+        $os->shipped = 0;
+        $os->logable = 0; // Sets ps_orders.valid = 0 -> excluded from PrestaShop revenue & accounting exports!
+        $os->paid = 0;    // Excluded from accounting exports filtering on paid states!
+        $os->invoice = 0;
+        $os->pdf_invoice = 0;
+        $os->pdf_delivery = 0;
+
+        foreach (Language::getLanguages(false) as $lang) {
+            $idLang = (int) $lang['id_lang'];
+            $iso = strtolower((string) $lang['iso_code']);
+            if ($iso === 'en') {
+                $os->name[$idLang] = 'Cart remainder — Transferred (non-revenue)';
+            } elseif ($iso === 'nl') {
+                $os->name[$idLang] = 'Winkelwagen saldo — Overgedragen (geen omzet)';
+            } else {
+                $os->name[$idLang] = 'Complément panier — Transféré (hors CA)';
+            }
+        }
+
+        if ($os->add()) {
+            Configuration::updateValue('HDGIFTCARD_OS_TOPUP_TRANSFERRED', (int) $os->id);
+            return (int) $os->id;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Transition a technical complement order (#2) to the dedicated non-revenue status once the final
+     * product order (#3) exists, eliminating any double-counting in PrestaShop & accounting exports.
+     *
+     * @param int $topupOrderId
+     * @param int $finalOrderId
+     */
+    public function markTopupOrderTransferred($topupOrderId, $finalOrderId)
+    {
+        $topupOrderId = (int) $topupOrderId;
+        $finalOrderId = (int) $finalOrderId;
+        if ($topupOrderId <= 0 || $finalOrderId <= 0) {
+            return;
+        }
+        if (!empty(self::$transferringOrderIds[$topupOrderId])) {
+            return;
+        }
+
+        $transferredStateId = $this->ensureTransferredOrderState();
+        if ($transferredStateId <= 0) {
+            return;
+        }
+
+        $topupOrder = new Order($topupOrderId);
+        if (!Validate::isLoadedObject($topupOrder)) {
+            return;
+        }
+        if ((int) $topupOrder->current_state === $transferredStateId && (int) $topupOrder->valid === 0) {
+            return;
+        }
+
+        self::$transferringOrderIds[$topupOrderId] = true;
+        try {
+            $history = new OrderHistory();
+            $history->id_order = $topupOrderId;
+            $history->changeIdOrderState($transferredStateId, $topupOrder, true);
+            $history->add(true);
+
+            // Belt-and-suspenders: guarantee ps_orders.valid = 0 and current_state = transferredStateId
+            Db::getInstance()->update(
+                'orders',
+                array(
+                    'current_state' => $transferredStateId,
+                    'valid' => 0,
+                ),
+                '`id_order` = ' . $topupOrderId
+            );
+
+            // Add an internal private order message for full auditability
+            $msg = new Message();
+            $msg->id_order = $topupOrderId;
+            $msg->id_customer = (int) $topupOrder->id_customer;
+            $msg->id_cart = (int) $topupOrder->id_cart;
+            $msg->private = 1;
+            $msg->message = 'HDGiftCard : complément de ' . number_format((float) $topupOrder->total_paid_tax_incl, 2, ',', ' ')
+                . ' € transféré sur la commande produits #' . $finalOrderId
+                . '. Cette commande technique est passée en statut hors CA (valid = 0) pour éviter tout doublon dans les extractions comptables.';
+            $msg->add();
+        } catch (Throwable $e) {
+            PrestaShopLogger::addLog(
+                'HDGiftCard markTopupOrderTransferred failed for order #' . $topupOrderId . ': ' . $e->getMessage(),
+                2,
+                null,
+                'Order',
+                $topupOrderId
+            );
+        } finally {
+            unset(self::$transferringOrderIds[$topupOrderId]);
+        }
+    }
+
+    /**
+     * Schedule transition of technical complement order at PHP shutdown so it always runs AFTER
+     * PrestaShop finishes inserting the triggering "Payment accepted" row into ps_order_history.
+     *
+     * @param int  $topupOrderId
+     * @param int  $finalOrderId
+     * @param bool $deferToShutdown
+     */
+    private function scheduleTopupOrderTransfer($topupOrderId, $finalOrderId, $deferToShutdown = true)
+    {
+        $topupOrderId = (int) $topupOrderId;
+        $finalOrderId = (int) $finalOrderId;
+        if ($topupOrderId <= 0 || $finalOrderId <= 0) {
+            return;
+        }
+        if (!$deferToShutdown) {
+            $this->markTopupOrderTransferred($topupOrderId, $finalOrderId);
+            return;
+        }
+
+        $self = $this;
+        register_shutdown_function(function () use ($self, $topupOrderId, $finalOrderId) {
+            $self->markTopupOrderTransferred($topupOrderId, $finalOrderId);
+        });
+    }
+
+    /**
+     * Upgrade helper: transition any historical technical complement orders whose final product order already exists
+     * to the dedicated non-revenue status so past periods also export without double-counting.
+     *
+     * @return int Number of reconciled complement orders
+     */
+    public function reconcileTransferredTopupOrders()
+    {
+        $transferredStateId = $this->ensureTransferredOrderState();
+        if ($transferredStateId <= 0) {
+            return 0;
+        }
+
+        $rows = Db::getInstance()->executeS(
+            'SELECT o_topup.`id_order` AS `topup_order_id`,
+                    o_final.`id_order` AS `final_order_id`
+             FROM `' . _DB_PREFIX_ . 'hdgiftcard_pending` p
+             INNER JOIN `' . _DB_PREFIX_ . 'orders` o_topup ON o_topup.`id_cart` = p.`id_cart`
+             INNER JOIN `' . _DB_PREFIX_ . 'orders` o_final ON o_final.`id_cart` = p.`source_cart_id`
+             WHERE p.`kind` = "topup"
+               AND o_topup.`current_state` != ' . (int) $transferredStateId,
+            true,
+            false
+        );
+
+        $count = 0;
+        if (is_array($rows)) {
+            foreach ($rows as $row) {
+                $this->markTopupOrderTransferred((int) $row['topup_order_id'], (int) $row['final_order_id']);
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     /**
@@ -801,14 +989,40 @@ class HDGiftCard extends PaymentModule
             return;
         }
 
-        // Case 2: Universal mixed-payment top-up (Paybox, CAWL, PayPal, Monetico, Bankwire, Check...)
+        // Case 2: Universal mixed-payment complement (Paybox, CAWL, PayPal, Monetico, Bankwire, Check...)
+        // Zero-double-counting accounting flow:
+        //  1) Validate original product order (#3) for full cart total (e.g. 75 EUR TTC, 100% VAT, free shipping preserved),
+        //     debiting ONLY the actual gift card balance part (e.g. 50 EUR) and recording BOTH real payments in ps_order_payment (50 EUR + 25 EUR)!
+        //  2) Transition this technical complement order (#2, 25 EUR) to "Complément panier — Transféré (hors CA)" (logable=0, paid=0, valid=0)
+        //     so PrestaShop & accounting exports count 1 order for 75 EUR (never 2 orders for 100 EUR!).
+        //  3) Fallback: if the original cart can no longer be converted (e.g. product out of stock after bankwire delay),
+        //     credit the +25 EUR onto the gift card so the customer never loses a cent.
         $topup = HdGiftCardService::getPendingByCartId($cartId, 'topup', true);
         if ($topup !== null) {
             $idCard = (int) $topup['id_card'];
             $topupAmount = round((float) $topup['amount'], 2);
             $sourceCartId = (int) $topup['source_cart_id'];
 
-            // Idempotency guard: never credit the same top-up order twice!
+            $finalOrderId = 0;
+            if ($sourceCartId > 0) {
+                $existingFinalId = (int) Db::getInstance()->getValue(
+                    'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $sourceCartId,
+                    false
+                );
+                if ($existingFinalId > 0) {
+                    $finalOrderId = $existingFinalId;
+                } else {
+                    $finalOrderId = $this->completeSourceCartWithGiftCard($sourceCartId, $idCard, $order, $topupAmount);
+                }
+            }
+
+            if ($finalOrderId > 0) {
+                HdGiftCardService::markPendingProcessed((int) $topup['id_pending']);
+                $this->scheduleTopupOrderTransfer((int) $order->id, $finalOrderId, (bool) $assumePaid);
+                return;
+            }
+
+            // Safety fallback: source cart could not be converted (e.g. out of stock or already modified) -> credit card so customer keeps full value!
             $alreadyCredited = (bool) Db::getInstance()->getValue(
                 'SELECT `id_movement` FROM `' . _DB_PREFIX_ . 'hdgiftcard_movement`
                  WHERE `id_card` = ' . $idCard . ' AND `id_order` = ' . (int) $order->id . ' AND `type` = "topup" LIMIT 1',
@@ -822,12 +1036,12 @@ class HDGiftCard extends PaymentModule
                     $topupAmount,
                     HdGiftCardService::MOVE_TOPUP,
                     (int) $order->id,
-                    'Complément de paiement panier via carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
+                    'Crédit carte cadeau (panier initial non convertible, TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
                 );
                 $creditOk = !empty($creditRes['ok']);
                 if (!$creditOk) {
                     PrestaShopLogger::addLog(
-                        'HDGiftCard processPaidOrder credit failed for order #' . (int) $order->id . ': ' . (isset($creditRes['error']) ? $creditRes['error'] : 'unknown'),
+                        'HDGiftCard processPaidOrder fallback credit failed for order #' . (int) $order->id . ': ' . (isset($creditRes['error']) ? $creditRes['error'] : 'unknown'),
                         3,
                         null,
                         'Order',
@@ -838,33 +1052,29 @@ class HDGiftCard extends PaymentModule
 
             if ($creditOk) {
                 HdGiftCardService::markPendingProcessed((int) $topup['id_pending']);
-
-                // Automatically validate the original full-VAT / free-shipping product cart!
-                if ($sourceCartId > 0) {
-                    $finalOrderId = $this->completeSourceCartWithGiftCard($sourceCartId, $idCard);
-                    if ($finalOrderId <= 0) {
-                        PrestaShopLogger::addLog(
-                            'HDGiftCard topup #' . (int) $order->id . ' credited card #' . $idCard . ' (+' . $topupAmount . ' EUR), but source cart #' . $sourceCartId . ' could not be auto-validated.',
-                            2,
-                            null,
-                            'Order',
-                            (int) $order->id
-                        );
-                    }
-                }
+                PrestaShopLogger::addLog(
+                    'HDGiftCard complement order #' . (int) $order->id . ' (+' . $topupAmount . ' EUR) fell back to crediting card #' . $idCard . ' because source cart #' . $sourceCartId . ' could not be auto-validated.',
+                    2,
+                    null,
+                    'Order',
+                    (int) $order->id
+                );
             }
         }
     }
 
     /**
-     * Validate the original product cart using the gift card balance (full 100% VAT & free shipping intact!).
+     * Validate the original product cart using the gift card balance (+ optional paid complement order).
+     * Full 100% VAT & free shipping stay intact, and ps_order_payment reflects the exact split (Gift Card + Complement)!
      * Safely hydrates Context so it works identically from Front-Office, async bank IPN, AND Back-Office (bankwire/check validation)!
      *
-     * @param int $sourceCartId
-     * @param int $idCard
+     * @param int        $sourceCartId
+     * @param int        $idCard
+     * @param Order|null $topupOrder
+     * @param float      $topupPaidAmount
      * @return int Created Order ID (or 0 on failure)
      */
-    public function completeSourceCartWithGiftCard($sourceCartId, $idCard)
+    public function completeSourceCartWithGiftCard($sourceCartId, $idCard, $topupOrder = null, $topupPaidAmount = 0.0)
     {
         $sourceCartMeta = new Cart((int) $sourceCartId);
         if (!Validate::isLoadedObject($sourceCartMeta) || $sourceCartMeta->orderExists()) {
@@ -915,13 +1125,17 @@ class HDGiftCard extends PaymentModule
 
         $createdOrderId = 0;
         $debited = false;
+        $cardDebitAmount = 0.0;
         $totalToPay = 0.0;
+        $isMixed = ($topupOrder instanceof Order && Validate::isLoadedObject($topupOrder) && (float) $topupPaidAmount > 0.0);
+        $complementPaid = $isMixed ? round((float) $topupPaidAmount, 2) : 0.0;
 
         try {
             $totalToPay = round((float) $sourceCart->getOrderTotal(true, Cart::BOTH), 2);
-            if ($totalToPay <= 0 || round((float) $card['remaining_amount'], 2) + 0.001 < $totalToPay) {
+            $cardBalance = round((float) $card['remaining_amount'], 2);
+            if ($totalToPay <= 0 || ($cardBalance + $complementPaid + 0.001) < $totalToPay) {
                 PrestaShopLogger::addLog(
-                    'HDGiftCard completeSourceCartWithGiftCard skipped: cart #' . (int) $sourceCartId . ' total=' . $totalToPay . ' vs card #' . (int) $idCard . ' balance=' . $card['remaining_amount'],
+                    'HDGiftCard completeSourceCartWithGiftCard skipped: cart #' . (int) $sourceCartId . ' total=' . $totalToPay . ' vs card #' . (int) $idCard . ' balance=' . $cardBalance . ' + complement=' . $complementPaid,
                     2,
                     null,
                     'Cart',
@@ -930,24 +1144,37 @@ class HDGiftCard extends PaymentModule
                 return 0;
             }
 
-            // Debit card transactionally BEFORE validating order
-            $debit = HdGiftCardService::debitCard(
-                (int) $card['id_card'],
-                $totalToPay,
-                0,
-                'Paiement commande par carte cadeau ' . $card['code'] . ' (panier #' . $sourceCartId . ')'
-            );
-            if (empty($debit['ok'])) {
-                PrestaShopLogger::addLog(
-                    'HDGiftCard completeSourceCartWithGiftCard debit failed for cart #' . (int) $sourceCartId . ': ' . (isset($debit['error']) ? $debit['error'] : 'unknown'),
-                    3,
-                    null,
-                    'Cart',
-                    (int) $sourceCartId
-                );
-                return 0;
+            // Compute exact Gift Card debit (never inflate the gift card ledger with the bank complement!)
+            $cardDebitAmount = round(max(0.0, $totalToPay - $complementPaid), 2);
+            if ($cardDebitAmount > $cardBalance) {
+                $cardDebitAmount = $cardBalance;
             }
-            $debited = true;
+            $actualComplementPart = round(max(0.0, $totalToPay - $cardDebitAmount), 2);
+
+            // Debit card transactionally BEFORE validating order
+            if ($cardDebitAmount > 0) {
+                $debit = HdGiftCardService::debitCard(
+                    (int) $card['id_card'],
+                    $cardDebitAmount,
+                    0,
+                    'Paiement commande par carte cadeau ' . $card['code'] . ' (panier #' . $sourceCartId . ')'
+                );
+                if (empty($debit['ok'])) {
+                    PrestaShopLogger::addLog(
+                        'HDGiftCard completeSourceCartWithGiftCard debit failed for cart #' . (int) $sourceCartId . ': ' . (isset($debit['error']) ? $debit['error'] : 'unknown'),
+                        3,
+                        null,
+                        'Cart',
+                        (int) $sourceCartId
+                    );
+                    return 0;
+                }
+                $debited = true;
+            }
+
+            $paymentLabel = $isMixed
+                ? substr('Carte cadeau (' . $card['code'] . ') + ' . (string) $topupOrder->payment, 0, 255)
+                : ('Carte cadeau (' . $card['code'] . ')');
 
             $this->currentOrder = 0;
             $paidStateId = (int) Configuration::get('PS_OS_PAYMENT');
@@ -955,7 +1182,7 @@ class HDGiftCard extends PaymentModule
                 (int) $sourceCart->id,
                 $paidStateId,
                 $totalToPay,
-                'Carte cadeau (' . $card['code'] . ')',
+                $paymentLabel,
                 null,
                 array('transaction_id' => $card['code']),
                 (int) $sourceCart->id_currency,
@@ -966,12 +1193,19 @@ class HDGiftCard extends PaymentModule
             if ($ok && (int) $this->currentOrder > 0) {
                 $createdOrderId = (int) $this->currentOrder;
 
-                Db::getInstance()->execute(
-                    'UPDATE `' . _DB_PREFIX_ . 'hdgiftcard_movement`
-                     SET `id_order` = ' . $createdOrderId . ', `note` = "' . pSQL('Paiement commande #' . $createdOrderId . ' par carte cadeau ' . $card['code']) . '"
-                     WHERE `id_card` = ' . (int) $card['id_card'] . ' AND `id_order` = 0 AND `type` = "debit"
-                     ORDER BY `id_movement` DESC LIMIT 1'
-                );
+                if ($debited) {
+                    Db::getInstance()->execute(
+                        'UPDATE `' . _DB_PREFIX_ . 'hdgiftcard_movement`
+                         SET `id_order` = ' . $createdOrderId . ', `note` = "' . pSQL('Paiement commande #' . $createdOrderId . ' par carte cadeau ' . $card['code']) . '"
+                         WHERE `id_card` = ' . (int) $card['id_card'] . ' AND `id_order` = 0 AND `type` = "debit"
+                         ORDER BY `id_movement` DESC LIMIT 1'
+                    );
+                }
+
+                // Split ps_order_payment on the final order into exact Gift Card part + Complement part!
+                if ($isMixed && $actualComplementPart > 0) {
+                    $this->splitMixedOrderPayments($createdOrderId, (string) $card['code'], $cardDebitAmount, $topupOrder, $actualComplementPart);
+                }
 
                 if ((int) $card['id_customer_owner'] === 0 && (int) $sourceCart->id_customer > 0) {
                     Db::getInstance()->update(
@@ -1002,10 +1236,10 @@ class HDGiftCard extends PaymentModule
         }
 
         // Rollback gift card debit if order validation failed
-        if ($debited && $createdOrderId <= 0) {
+        if ($debited && $createdOrderId <= 0 && $cardDebitAmount > 0) {
             HdGiftCardService::creditCard(
                 (int) $card['id_card'],
-                $totalToPay,
+                $cardDebitAmount,
                 HdGiftCardService::MOVE_REFUND,
                 0,
                 'Annulation technique débit panier #' . $sourceCartId
@@ -1013,6 +1247,87 @@ class HDGiftCard extends PaymentModule
         }
 
         return $createdOrderId;
+    }
+
+    /**
+     * Split ps_order_payment on a mixed-payment product order into 2 clear lines:
+     *  1) Gift Card (actual debited balance, e.g. 50.00 EUR)
+     *  2) Complement payment method (exact bank/PayPal/wire amount, e.g. 25.00 EUR)
+     * Both linked to the order invoice so reconciliation & accounting exports match 100%.
+     *
+     * @param int    $finalOrderId
+     * @param string $cardCode
+     * @param float  $cardAmount
+     * @param Order  $topupOrder
+     * @param float  $complementAmount
+     */
+    private function splitMixedOrderPayments($finalOrderId, $cardCode, $cardAmount, Order $topupOrder, $complementAmount)
+    {
+        $finalOrder = new Order((int) $finalOrderId);
+        if (!Validate::isLoadedObject($finalOrder) || empty($finalOrder->reference)) {
+            return;
+        }
+
+        $db = Db::getInstance();
+        $firstPayment = $db->getRow(
+            'SELECT `id_order_payment` FROM `' . _DB_PREFIX_ . 'order_payment`
+             WHERE `order_reference` = "' . pSQL($finalOrder->reference) . '"
+             ORDER BY `id_order_payment` ASC',
+            false
+        );
+
+        // Fetch transaction_id from the technical complement order if available
+        $topupTxId = '';
+        if (!empty($topupOrder->reference)) {
+            $topupTxId = (string) $db->getValue(
+                'SELECT `transaction_id` FROM `' . _DB_PREFIX_ . 'order_payment`
+                 WHERE `order_reference` = "' . pSQL($topupOrder->reference) . '"
+                 ORDER BY `id_order_payment` DESC',
+                false
+            );
+        }
+        if ($topupTxId === '') {
+            $topupTxId = 'CMD-' . (int) $topupOrder->id;
+        }
+
+        if (is_array($firstPayment) && !empty($firstPayment['id_order_payment'])) {
+            $firstId = (int) $firstPayment['id_order_payment'];
+            if ($cardAmount > 0) {
+                $db->update(
+                    'order_payment',
+                    array(
+                        'amount' => round((float) $cardAmount, 6),
+                        'payment_method' => pSQL('Carte cadeau (' . $cardCode . ')'),
+                        'transaction_id' => pSQL($cardCode),
+                    ),
+                    '`id_order_payment` = ' . $firstId
+                );
+
+                // Insert 2nd payment row for the complement
+                $compPayment = new OrderPayment();
+                $compPayment->order_reference = (string) $finalOrder->reference;
+                $compPayment->id_currency = (int) $finalOrder->id_currency;
+                $compPayment->conversion_rate = (float) ($finalOrder->conversion_rate ?: 1);
+                $compPayment->amount = round((float) $complementAmount, 6);
+                $compPayment->payment_method = substr((string) $topupOrder->payment . ' (complément cmd #' . (int) $topupOrder->id . ')', 0, 255);
+                $compPayment->transaction_id = substr($topupTxId, 0, 254);
+                $compPayment->date_add = date('Y-m-d H:i:s');
+                if ($compPayment->add()) {
+                    $invoiceId = (int) $db->getValue(
+                        'SELECT `id_order_invoice` FROM `' . _DB_PREFIX_ . 'order_invoice`
+                         WHERE `id_order` = ' . (int) $finalOrder->id . ' ORDER BY `id_order_invoice` ASC',
+                        false
+                    );
+                    if ($invoiceId > 0) {
+                        $db->insert('order_invoice_payment', array(
+                            'id_order_invoice' => $invoiceId,
+                            'id_order_payment' => (int) $compPayment->id,
+                            'id_order' => (int) $finalOrder->id,
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     public function hookDisplayHeader()
@@ -1251,6 +1566,9 @@ class HDGiftCard extends PaymentModule
                     'SELECT `id_order` FROM `' . _DB_PREFIX_ . 'orders` WHERE `id_cart` = ' . $scId,
                     false
                 );
+                if ($finalOrderId > 0) {
+                    $this->markTopupOrderTransferred((int) $order->id, $finalOrderId);
+                }
                 $linkedCard = HdGiftCardService::getCardById((int) $tp['id_card']);
                 $scTotal = 0.0;
                 $scItems = 0;

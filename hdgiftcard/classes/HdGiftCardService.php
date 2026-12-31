@@ -927,7 +927,9 @@ class HdGiftCardService
         $sender = htmlspecialchars((string) ($card['sender_name'] ?: $shopName), ENT_QUOTES, 'UTF-8');
         $message = nl2br(htmlspecialchars((string) $card['message'], ENT_QUOTES, 'UTF-8'));
         $code = htmlspecialchars((string) $card['code'], ENT_QUOTES, 'UTF-8');
-        $designName = htmlspecialchars((string) ($design ? $design['name'] : 'Carte cadeau'), ENT_QUOTES, 'UTF-8');
+        $rawDesignName = (string) ($design ? $design['name'] : 'Carte cadeau');
+        $upperDesignName = function_exists('mb_strtoupper') ? mb_strtoupper($rawDesignName, 'UTF-8') : strtoupper($rawDesignName);
+        $designName = htmlspecialchars($upperDesignName, ENT_QUOTES, 'UTF-8');
 
         $logoHtml = '';
         $logoFile = (string) (Configuration::get('PS_LOGO_INVOICE', null, null, $idShop) ?: Configuration::get('PS_LOGO', null, null, $idShop));
@@ -949,7 +951,7 @@ class HdGiftCardService
           <tr>
             <td width="65%" valign="top">
               ' . $logoHtml . '
-              <div style="font-size:10pt;text-transform:uppercase;letter-spacing:2px;color:' . $cfg['secondary_color'] . ';">CARTE CADEAU · ' . $designName . '</div>
+              <div style="font-size:10pt;letter-spacing:2px;color:' . $cfg['secondary_color'] . ';">CARTE CADEAU · ' . $designName . '</div>
               <div style="font-size:20pt;font-weight:bold;margin-top:4px;color:' . $textColor . ';">' . htmlspecialchars($shopName, ENT_QUOTES, 'UTF-8') . '</div>
             </td>
             <td width="35%" align="right" valign="top">
@@ -972,7 +974,7 @@ class HdGiftCardService
           </tr>
           <tr>
             <td colspan="2" align="center" style="padding-top:8px;">
-              <div style="font-size:9pt;text-transform:uppercase;letter-spacing:1.5px;color:' . $subText . ';">Votre code de paiement personnel</div>
+              <div style="font-size:9pt;letter-spacing:1.5px;color:' . $subText . ';">VOTRE CODE DE PAIEMENT PERSONNEL</div>
               <div style="font-size:20pt;font-weight:bold;font-family:courier,monospace;letter-spacing:3px;color:' . $textColor . ';margin-top:4px;">' . $code . '</div>
               <div style="font-size:9pt;color:' . $subText . ';margin-top:6px;">
                 Valable jusqu\'au ' . $expiresFr . ' · Solde actuel : ' . $remainingFormatted . ' · Utilisable en une ou plusieurs fois sur ' . htmlspecialchars($shopUrl, ENT_QUOTES, 'UTF-8') . '
@@ -987,12 +989,14 @@ class HdGiftCardService
               <strong>Comment utiliser votre carte cadeau ?</strong><br />
               1. Rendez-vous sur <strong>' . htmlspecialchars($shopUrl, ENT_QUOTES, 'UTF-8') . '</strong> et composez votre panier librement.<br />
               2. À l\'étape <strong>Paiement</strong>, sélectionnez <strong>Payer par Carte Cadeau</strong> et saisissez votre code <strong>' . $code . '</strong>.<br />
-              3. Si votre panier dépasse le solde de la carte, vous pourrez régler simplement le complément par Carte Bancaire, PayPal ou tout autre moyen de paiement proposé. Si votre panier est inférieur, le solde restant demeure disponible jusqu\'au ' . $expiresFr . '.
+              3. Si votre panier dépasse le solde de la carte, vous pourrez régler simplement le complément de votre panier par Carte Bancaire, PayPal ou tout autre moyen de paiement proposé. Si votre panier est inférieur, le solde restant demeure disponible jusqu\'au ' . $expiresFr . '.
             </td>
           </tr>
         </table>';
 
         $pdf = new PDFGenerator(false, 'P');
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
         $pdf->setFontForLang((string) Language::getIsoById((int) $context->language->id));
         $pdf->startPageGroup();
         $pdf->AddPage();
