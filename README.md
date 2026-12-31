@@ -31,6 +31,10 @@ Téléchargez l'archive `hdgiftcard-vX.Y.Z.zip` depuis l'onglet **Releases** et 
 
 ## Historique des versions
 
+### v1.1.5
+- Déclaration automatique d'URLs SEO propres multilingues dans `ps_meta` (`module-hdgiftcard-buy` → `/carte-cadeau`, `/gift-card`, `/cadeaukaart`… et `module-hdgiftcard-balance` → `/solde-carte-cadeau`, `/gift-card-balance`…) avec gestion anti-conflit.
+- Pages directement sélectionnables dans les menus / MegaMenus PrestaShop et personnalisables par langue dans **Paramètres de la boutique → Trafic et SEO** (`upgrade-1.1.5.php`).
+
 ### v1.1.4
 - Correctif d'affichage typographique sur les thèmes PrestaShop définissant `html { font-size: 62.5%; }` (Akira, Warehouse, Panda, etc.) : conversion de toutes les tailles de police Front-Office de `rem` vers des tailles explicites en `px` (`front.css` et `balance.tpl`) avec une base lisible de `15px` sur tous les blocs `.hdgc-*`.
 

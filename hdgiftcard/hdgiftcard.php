@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.4';
+        $this->version = '1.1.5';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -49,6 +49,7 @@ class HDGiftCard extends PaymentModule
             && $this->installDefaultConfig()
             && $this->installDefaultDesigns()
             && $this->ensureVirtualProducts()
+            && $this->installSeoRoutes()
             && $this->installAdminTab()
             && $this->registerHook('paymentOptions')
             && $this->registerHook('paymentReturn')
@@ -360,6 +361,126 @@ class HDGiftCard extends PaymentModule
         StockAvailable::setProductOutOfStock((int) $product->id, 1);
 
         return (int) $product->id;
+    }
+
+    /**
+     * Register clean SEO URLs in PrestaShop's native Traffic & SEO (ps_meta) table so:
+     *  - /carte-cadeau (FR), /gift-card (EN), /cadeaukaart (NL)... route natively to module-hdgiftcard-buy
+     *  - /solde-carte-cadeau (FR), /gift-card-balance (EN)... route natively to module-hdgiftcard-balance
+     *  - Both pages are selectable in PrestaShop menus / MegaMenus and editable in Shop Parameters -> Traffic & SEO.
+     *
+     * @return bool
+     */
+    public function installSeoRoutes()
+    {
+        $routes = array(
+            'module-' . $this->name . '-buy' => array(
+                'fr' => array('title' => 'Carte cadeau', 'description' => 'Offrez une carte cadeau personnalisable utilisable sur toute la boutique.', 'slug' => 'carte-cadeau', 'fallback' => 'offrir-carte-cadeau'),
+                'en' => array('title' => 'Gift card', 'description' => 'Offer a customizable gift card valid across the entire store.', 'slug' => 'gift-card', 'fallback' => 'buy-gift-card'),
+                'nl' => array('title' => 'Cadeaukaart', 'description' => 'Geef een gepersonaliseerde cadeaukaart voor de hele winkel.', 'slug' => 'cadeaukaart', 'fallback' => 'cadeaubon'),
+                'de' => array('title' => 'Geschenkgutschein', 'description' => 'Verschenken Sie einen personalisierten Geschenkgutschein.', 'slug' => 'geschenkgutschein', 'fallback' => 'gutschein-kaufen'),
+                'es' => array('title' => 'Tarjeta regalo', 'description' => 'Regala una tarjeta regalo personalizable para toda la tienda.', 'slug' => 'tarjeta-regalo', 'fallback' => 'comprar-tarjeta-regalo'),
+                'it' => array('title' => 'Carta regalo', 'description' => 'Regala una carta regalo personalizzabile valida su tutto il negozio.', 'slug' => 'carta-regalo', 'fallback' => 'acquista-carta-regalo'),
+            ),
+            'module-' . $this->name . '-balance' => array(
+                'fr' => array('title' => 'Solde carte cadeau', 'description' => 'Consultez le solde et la validité de votre carte cadeau.', 'slug' => 'solde-carte-cadeau', 'fallback' => 'verifier-carte-cadeau'),
+                'en' => array('title' => 'Gift card balance', 'description' => 'Check your gift card balance and expiration date.', 'slug' => 'gift-card-balance', 'fallback' => 'check-gift-card'),
+                'nl' => array('title' => 'Saldo cadeaukaart', 'description' => 'Bekijk het saldo van uw cadeaukaart.', 'slug' => 'saldo-cadeaukaart', 'fallback' => 'saldo-cadeaubon'),
+                'de' => array('title' => 'Guthaben Geschenkgutschein', 'description' => 'Prüfen Sie das Guthaben Ihres Geschenkgutscheins.', 'slug' => 'guthaben-geschenkgutschein', 'fallback' => 'gutschein-saldo'),
+                'es' => array('title' => 'Saldo tarjeta regalo', 'description' => 'Consulta el saldo de tu tarjeta regalo.', 'slug' => 'saldo-tarjeta-regalo', 'fallback' => 'consultar-tarjeta-regalo'),
+                'it' => array('title' => 'Saldo carta regalo', 'description' => 'Controlla il saldo della tua carta regalo.', 'slug' => 'saldo-carta-regalo', 'fallback' => 'verifica-carta-regalo'),
+            ),
+        );
+
+        $db = Db::getInstance();
+        $languages = Language::getLanguages(false);
+        $shops = Shop::getShops(true, null, true);
+        if (empty($shops)) {
+            $shops = array((int) Configuration::get('PS_SHOP_DEFAULT') ?: 1);
+        }
+
+        foreach ($routes as $page => $langMap) {
+            $idMeta = (int) $db->getValue(
+                'SELECT `id_meta` FROM `' . _DB_PREFIX_ . 'meta` WHERE `page` = "' . pSQL($page) . '"',
+                false
+            );
+            if ($idMeta <= 0) {
+                $meta = new Meta();
+                $meta->page = $page;
+                $meta->configurable = 1;
+                foreach ($languages as $lang) {
+                    $idLang = (int) $lang['id_lang'];
+                    $iso = strtolower((string) $lang['iso_code']);
+                    $spec = isset($langMap[$iso]) ? $langMap[$iso] : $langMap['fr'];
+                    $slug = $this->pickAvailableMetaSlug($spec['slug'], $spec['fallback'], $idLang, 0);
+                    $meta->title[$idLang] = $spec['title'];
+                    $meta->description[$idLang] = $spec['description'];
+                    $meta->url_rewrite[$idLang] = $slug;
+                }
+                $meta->add();
+            } else {
+                // Ensure every language has a non-empty url_rewrite
+                foreach ($shops as $idShop) {
+                    foreach ($languages as $lang) {
+                        $idLang = (int) $lang['id_lang'];
+                        $iso = strtolower((string) $lang['iso_code']);
+                        $spec = isset($langMap[$iso]) ? $langMap[$iso] : $langMap['fr'];
+                        $existing = $db->getRow(
+                            'SELECT `url_rewrite` FROM `' . _DB_PREFIX_ . 'meta_lang`
+                             WHERE `id_meta` = ' . $idMeta . ' AND `id_shop` = ' . (int) $idShop . ' AND `id_lang` = ' . $idLang,
+                            false
+                        );
+                        if (!is_array($existing) || empty($existing)) {
+                            $slug = $this->pickAvailableMetaSlug($spec['slug'], $spec['fallback'], $idLang, $idMeta);
+                            $db->insert('meta_lang', array(
+                                'id_meta' => $idMeta,
+                                'id_shop' => (int) $idShop,
+                                'id_lang' => $idLang,
+                                'title' => pSQL($spec['title']),
+                                'description' => pSQL($spec['description']),
+                                'keywords' => '',
+                                'url_rewrite' => pSQL($slug),
+                            ));
+                        } elseif (trim((string) $existing['url_rewrite']) === '') {
+                            $slug = $this->pickAvailableMetaSlug($spec['slug'], $spec['fallback'], $idLang, $idMeta);
+                            $db->update(
+                                'meta_lang',
+                                array('url_rewrite' => pSQL($slug)),
+                                '`id_meta` = ' . $idMeta . ' AND `id_shop` = ' . (int) $idShop . ' AND `id_lang` = ' . $idLang
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Pick a conflict-free url_rewrite for ps_meta_lang.
+     *
+     * @param string $preferred
+     * @param string $fallback
+     * @param int    $idLang
+     * @param int    $excludeMetaId
+     * @return string
+     */
+    private function pickAvailableMetaSlug($preferred, $fallback, $idLang, $excludeMetaId = 0)
+    {
+        $db = Db::getInstance();
+        $conflict = (int) $db->getValue(
+            'SELECT `id_meta` FROM `' . _DB_PREFIX_ . 'meta_lang`
+             WHERE `url_rewrite` = "' . pSQL($preferred) . '"
+               AND `id_lang` = ' . (int) $idLang . '
+               AND `id_meta` != ' . (int) $excludeMetaId . '
+             LIMIT 1',
+            false
+        );
+        if ($conflict <= 0) {
+            return $preferred;
+        }
+        return $fallback;
     }
 
     private function installAdminTab()
