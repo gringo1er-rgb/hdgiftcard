@@ -365,6 +365,58 @@
 .hdgc-balance-val strong { font-size: 1.35rem; color: var(--hdgc-primary); }
 .hdgc-code-pill { background: #f4f7f5; border: 1px dashed #2f4a42; padding: 3px 10px; border-radius: 6px; font-family: Courier, monospace; font-size: 1.05rem; }
 
+/* CHECKOUT MIXED-PAYMENT RECAP BANNER */
+.hdgc-checkout-topup-recap {
+  background: #f9f7f2;
+  border: 1px solid #e3ddd3;
+  border-left: 4px solid var(--hdgc-secondary, #b9653f);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  color: #242926;
+  font-size: 0.9rem;
+}
+.hdgc-checkout-topup-recap__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.96rem;
+  color: var(--hdgc-primary, #2f4a42);
+}
+.hdgc-checkout-topup-recap__back {
+  font-size: 0.82rem;
+  color: var(--hdgc-secondary, #b9653f);
+  text-decoration: underline;
+}
+.hdgc-checkout-topup-recap__lines > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+.hdgc-checkout-topup-recap__lines strong {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hdgc-checkout-topup-recap__due {
+  border-top: 1px solid #e3ddd3;
+  margin-top: 6px;
+  padding-top: 7px !important;
+  font-size: 0.98rem;
+  color: var(--hdgc-primary, #2f4a42);
+}
+.hdgc-text-ok { color: #1b5e20; }
+.hdgc-checkout-topup-recap__note {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  color: #5a635d;
+  line-height: 1.45;
+}
+
 @media (max-width: 991px) {
   .hdgc-grid { grid-template-columns: 1fr; }
 }

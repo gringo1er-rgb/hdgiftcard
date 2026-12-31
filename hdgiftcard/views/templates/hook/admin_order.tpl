@@ -5,7 +5,7 @@
   <div class="card-body">
     {if $hdgc_topup_info}
       <div class="alert {if $hdgc_topup_info.final_order_id > 0}alert-success{else}alert-info{/if}">
-        <strong>Complément de carte cadeau ({$hdgc_topup_info.card_code|escape:'html':'UTF-8'}) : +{$hdgc_topup_info.topup_amount|number_format:2:',':' '} € (TVA 0 %)</strong><br>
+        <strong>Complément de paiement panier via carte cadeau ({$hdgc_topup_info.card_code|escape:'html':'UTF-8'}) : +{$hdgc_topup_info.topup_amount|number_format:2:',':' '} € (TVA 0 %)</strong><br>
         Panier produits initial sauvegardé : <strong>#{$hdgc_topup_info.source_cart_id|intval}</strong>
         ({$hdgc_topup_info.source_items|intval} article(s) — <strong>{$hdgc_topup_info.source_total|number_format:2:',':' '} € TTC</strong>).<br>
         {if $hdgc_topup_info.final_order_id > 0}

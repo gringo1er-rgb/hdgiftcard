@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.2';
+        $this->version = '1.1.3';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
@@ -57,6 +57,7 @@ class HDGiftCard extends PaymentModule
             && $this->registerHook('displayHome')
             && $this->registerHook('displayCustomerAccount')
             && $this->registerHook('displayShoppingCartFooter')
+            && $this->registerHook('displayCheckoutSummaryTop')
             && $this->registerHook('actionOutputHTMLBefore')
             && $this->registerHook('actionOrderStatusPostUpdate')
             && $this->registerHook('actionPaymentConfirmation')
@@ -267,7 +268,7 @@ class HDGiftCard extends PaymentModule
             }
         }
 
-        // 2. Hidden Gift Card Top-Up product (0% VAT, virtual, no shipping — for universal Paybox/CAWL/PayPal mixed payment)
+        // 2. Hidden mixed-payment remainder product (0% VAT, virtual, no shipping — for universal Paybox/CAWL/PayPal mixed payment)
         $topupId = (int) Configuration::get('HDGIFTCARD_PRODUCT_TOPUP_ID');
         $topupLoaded = false;
         if ($topupId > 0) {
@@ -276,11 +277,13 @@ class HDGiftCard extends PaymentModule
         }
         if (!$topupLoaded) {
             $topupId = $this->createVirtualProduct(
-                'Complément de carte cadeau',
-                'complement-carte-cadeau',
+                'Complément de paiement de votre panier',
+                'complement-paiement-panier',
                 'HDGIFTCARD-TOPUP',
                 10.00,
-                'none'
+                'none',
+                '<p>Règlement du solde restant de votre panier en complément de votre carte cadeau (sans frais de port supplémentaires).</p>',
+                '<p>Ce montant correspond uniquement au reste à payer de votre panier après déduction du solde disponible sur votre carte cadeau. Votre commande complète est validée automatiquement dès confirmation de ce règlement.</p>'
             );
             if ($topupId > 0) {
                 Configuration::updateValue('HDGIFTCARD_PRODUCT_TOPUP_ID', $topupId);
@@ -290,7 +293,39 @@ class HDGiftCard extends PaymentModule
         return ($buyId > 0 && $topupId > 0);
     }
 
-    private function createVirtualProduct($title, $slug, $ref, $price, $visibility)
+    /**
+     * Upgrade helper: update legacy default wording "Complément de carte cadeau" to customer-friendly
+     * "Complément de paiement de votre panier" without touching merchant-customized product names.
+     */
+    public function syncTopupProductWording()
+    {
+        $topupId = (int) Configuration::get('HDGIFTCARD_PRODUCT_TOPUP_ID');
+        if ($topupId <= 0) {
+            return;
+        }
+        $p = new Product($topupId);
+        if (!Validate::isLoadedObject($p)) {
+            return;
+        }
+
+        $changed = false;
+        foreach (Language::getLanguages(false) as $lang) {
+            $idLang = (int) $lang['id_lang'];
+            $curName = isset($p->name[$idLang]) ? trim((string) $p->name[$idLang]) : '';
+            if ($curName === '' || $curName === 'Complément de carte cadeau') {
+                $p->name[$idLang] = 'Complément de paiement de votre panier';
+                $p->link_rewrite[$idLang] = 'complement-paiement-panier';
+                $p->description_short[$idLang] = '<p>Règlement du solde restant de votre panier en complément de votre carte cadeau (sans frais de port supplémentaires).</p>';
+                $p->description[$idLang] = '<p>Ce montant correspond uniquement au reste à payer de votre panier après déduction du solde disponible sur votre carte cadeau. Votre commande complète est validée automatiquement dès confirmation de ce règlement.</p>';
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $p->update();
+        }
+    }
+
+    private function createVirtualProduct($title, $slug, $ref, $price, $visibility, $descShort = null, $descLong = null)
     {
         $languages = Language::getLanguages(false);
         $product = new Product();
@@ -305,12 +340,15 @@ class HDGiftCard extends PaymentModule
         $product->available_for_order = 1;
         $product->show_price = 1;
 
+        $shortHtml = $descShort !== null ? $descShort : '<p>Carte cadeau utilisable comme moyen de paiement sur toute la boutique (non soumise à TVA à l’émission).</p>';
+        $longHtml = $descLong !== null ? $descLong : '<p>Bon à usages multiples (TVA 0 % à l’achat, TVA applicable sur les articles lors de la dépense). Utilisable en une ou plusieurs fois.</p>';
+
         foreach ($languages as $lang) {
             $idLang = (int) $lang['id_lang'];
             $product->name[$idLang] = $title;
             $product->link_rewrite[$idLang] = $slug;
-            $product->description_short[$idLang] = '<p>Carte cadeau utilisable comme moyen de paiement sur toute la boutique (non soumise à TVA à l’émission).</p>';
-            $product->description[$idLang] = '<p>Bon à usages multiples (TVA 0 % à l’achat, TVA applicable sur les articles lors de la dépense). Utilisable en une ou plusieurs fois.</p>';
+            $product->description_short[$idLang] = $shortHtml;
+            $product->description[$idLang] = $longHtml;
         }
 
         if (!$product->add()) {
@@ -663,7 +701,7 @@ class HDGiftCard extends PaymentModule
                     $topupAmount,
                     HdGiftCardService::MOVE_TOPUP,
                     (int) $order->id,
-                    'Complément carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
+                    'Complément de paiement panier via carte cadeau (TVA 0 %) — commande #' . (int) $order->id . ' (' . $order->payment . ')'
                 );
                 $creditOk = !empty($creditRes['ok']);
                 if (!$creditOk) {
@@ -953,6 +991,52 @@ class HDGiftCard extends PaymentModule
 
         $this->context->smarty->assign(array('hdgc_pending_topups' => $filtered));
         return $this->fetch('module:hdgiftcard/views/templates/hook/cart_restore_banner.tpl');
+    }
+
+    /**
+     * Show a clear breakdown above the checkout summary when the customer is paying the remaining
+     * balance of their original cart (Original Cart Total − Gift Card Balance = Remaining to Pay).
+     */
+    public function hookDisplayCheckoutSummaryTop()
+    {
+        if (!$this->context->cart instanceof Cart || (int) $this->context->cart->id <= 0) {
+            return '';
+        }
+
+        $pending = HdGiftCardService::getPendingByCartId((int) $this->context->cart->id, 'topup', true);
+        if ($pending === null || (int) $pending['source_cart_id'] <= 0) {
+            return '';
+        }
+
+        $sourceCart = new Cart((int) $pending['source_cart_id']);
+        if (!Validate::isLoadedObject($sourceCart) || $sourceCart->orderExists()) {
+            return '';
+        }
+
+        $prods = $sourceCart->getProducts();
+        $sourceTotal = round((float) $sourceCart->getOrderTotal(true, Cart::BOTH), 2);
+        $topupAmount = round((float) $pending['amount'], 2);
+        $cardCovered = max(0.0, round($sourceTotal - $topupAmount, 2));
+        $card = HdGiftCardService::getCardById((int) $pending['id_card']);
+        $cfg = HdGiftCardService::getConfig();
+
+        $this->context->smarty->assign(array(
+            'hdgc_source_items_count' => count($prods),
+            'hdgc_source_total' => $sourceTotal,
+            'hdgc_card_code' => $card ? (string) $card['code'] : ('#' . (int) $pending['id_card']),
+            'hdgc_card_covered' => $cardCovered,
+            'hdgc_topup_amount' => $topupAmount,
+            'hdgc_accent' => $cfg['accent_color'],
+            'hdgc_secondary' => $cfg['secondary_color'],
+            'hdgc_restore_url' => $this->context->link->getModuleLink(
+                $this->name,
+                'pay',
+                array('action' => 'restore_cart', 'id_pending' => (int) $pending['id_pending']),
+                true
+            ),
+        ));
+
+        return $this->fetch('module:hdgiftcard/views/templates/hook/checkout_topup_summary.tpl');
     }
 
     /**

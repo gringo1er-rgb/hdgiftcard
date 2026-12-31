@@ -90,7 +90,7 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
                     ));
                     return;
                 }
-                $this->errors[] = 'Le paiement de votre complément n’est pas encore validé par la boutique / la banque. Dès sa validation, votre commande initiale sera créée automatiquement.';
+                $this->errors[] = 'Le paiement du complément de votre panier n’est pas encore validé par la boutique / la banque. Dès sa validation, votre commande complète sera confirmée automatiquement.';
                 $this->redirectWithNotifications($this->context->link->getModuleLink('hdgiftcard', 'balance', array(), true));
                 return;
             }
@@ -161,7 +161,7 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
         $module->ensureVirtualProducts();
         $topupProductId = (int) Configuration::get('HDGIFTCARD_PRODUCT_TOPUP_ID');
         if ($topupProductId <= 0) {
-            $this->errors[] = 'Produit de complément carte cadeau indisponible.';
+            $this->errors[] = 'Le module de paiement complémentaire est temporairement indisponible.';
             $this->redirectWithNotifications($this->context->link->getPageLink('order', true));
             return;
         }
@@ -207,9 +207,10 @@ class HdgiftcardPayModuleFrontController extends ModuleFrontController
         $this->context->cookie->write();
 
         $this->success[] = sprintf(
-            'Complément de %s € préparé (TVA 0 %%, sans frais de port). Réglez ce montant par Carte Bancaire, PayPal ou tout autre moyen : votre commande initiale de %s € sera validée automatiquement dès confirmation.',
-            number_format($missingAmount, 2, ',', ' '),
-            number_format($cartTotal, 2, ',', ' ')
+            'Votre carte cadeau couvre %s € sur votre panier de %s €. Il vous reste %s € à régler pour compléter votre panier (sans frais de port supplémentaires) : votre commande complète sera validée automatiquement dès confirmation du paiement.',
+            number_format($balance, 2, ',', ' '),
+            number_format($cartTotal, 2, ',', ' '),
+            number_format($missingAmount, 2, ',', ' ')
         );
         $this->redirectWithNotifications($this->context->link->getPageLink('order', true));
     }

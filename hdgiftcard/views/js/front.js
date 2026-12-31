@@ -169,9 +169,9 @@
               'Votre commande de <strong>' + data.cart_total_formatted + '</strong> sera réglée intégralement (solde restant après achat : <strong>' + data.remaining_after_formatted + '</strong>). Cliquez sur <strong>Commander</strong> pour valider.';
           } else if (mixedEnabled) {
             fb.className = 'hdgc-pay-feedback hdgc-pay-feedback--mixed';
-            fb.innerHTML = '<strong>Paiement mixte disponible :</strong> votre carte couvre <strong>' + data.balance_formatted + '</strong> sur ' + data.cart_total_formatted + '.<br>' +
-              'Complément à régler par Carte Bancaire, PayPal ou autre moyen : <strong>' + data.missing_formatted + '</strong> (TVA 0 %, sans frais de port).<br>' +
-              'Cliquez sur <strong>Commander</strong> pour régler le complément de ' + data.missing_formatted + ' — votre commande produits sera validée automatiquement dès confirmation bancaire.';
+            fb.innerHTML = '<strong>Paiement en 2 temps disponible :</strong> votre carte cadeau couvre <strong>' + data.balance_formatted + '</strong> sur votre panier de ' + data.cart_total_formatted + '.<br>' +
+              'Reste à régler pour compléter votre panier : <strong>' + data.missing_formatted + '</strong> (par Carte Bancaire, PayPal ou tout autre moyen, sans frais de port supplémentaires).<br>' +
+              'Cliquez sur <strong>Commander</strong> pour régler ce complément de panier de ' + data.missing_formatted + ' — votre commande complète sera validée automatiquement dès confirmation du règlement.';
           } else {
             fb.className = 'hdgc-pay-feedback hdgc-pay-feedback--err';
             fb.textContent = 'Solde insuffisant : ' + data.balance_formatted + ' disponibles pour un panier de ' + data.cart_total_formatted + '.';
