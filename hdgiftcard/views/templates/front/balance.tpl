@@ -37,7 +37,7 @@
   {if !empty($hdgc_pending_topups)}
     <div class="hdgc-balance-box" style="margin-top:24px;border-left:4px solid var(--hdgc-secondary);">
       <h3>Panier(s) en attente de paiement complémentaire</h3>
-      <p style="font-size:0.9rem;color:#555;margin-bottom:14px;">
+      <p style="font-size:14.5px;color:#555;margin-bottom:14px;">
         Dès que le paiement du complément de votre panier (virement, chèque ou validation bancaire) est confirmé, votre commande complète est validée automatiquement. Vous pouvez aussi retrouver votre panier à tout moment si vous souhaitez le modifier ou choisir un autre mode de règlement.
       </p>
       <div class="table-responsive">
@@ -61,9 +61,9 @@
                   {/if}
                 </td>
                 <td style="white-space:nowrap;">
-                  <a href="{$pt.restore_url|escape:'html':'UTF-8'}" class="hdgc-outline-btn" style="padding:6px 12px;font-size:0.84rem;">Retrouver mon panier</a>
+                  <a href="{$pt.restore_url|escape:'html':'UTF-8'}" class="hdgc-outline-btn" style="padding:6px 12px;font-size:13.5px;">Retrouver mon panier</a>
                   {if $pt.topup_order_id > 0}
-                    <a href="{$pt.resume_url|escape:'html':'UTF-8'}" class="hdgc-submit-btn" style="width:auto;padding:7px 12px;font-size:0.84rem;">Finaliser</a>
+                    <a href="{$pt.resume_url|escape:'html':'UTF-8'}" class="hdgc-submit-btn" style="width:auto;padding:7px 12px;font-size:13.5px;">Finaliser</a>
                   {/if}
                 </td>
               </tr>

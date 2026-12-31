@@ -31,6 +31,9 @@ Téléchargez l'archive `hdgiftcard-vX.Y.Z.zip` depuis l'onglet **Releases** et 
 
 ## Historique des versions
 
+### v1.1.4
+- Correctif d'affichage typographique sur les thèmes PrestaShop définissant `html { font-size: 62.5%; }` (Akira, Warehouse, Panda, etc.) : conversion de toutes les tailles de police Front-Office de `rem` vers des tailles explicites en `px` (`front.css` et `balance.tpl`) avec une base lisible de `15px` sur tous les blocs `.hdgc-*`.
+
 ### v1.1.3
 - Refonte de la présentation client du paiement mixte : le reste à payer est désormais présenté comme **« Complément de paiement de votre panier »** (produit virtuel, descriptions, messages AJAX, tunnel, confirmation et espace client) pour ne jamais perdre le client.
 - Ajout d'un encart récapitulatif clair au-dessus du tunnel de paiement (`displayCheckoutSummaryTop`) détaillant *Panier initial − Carte cadeau = Reste à régler maintenant*, avec lien direct pour modifier le panier initial.

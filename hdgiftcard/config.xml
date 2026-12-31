@@ -2,7 +2,7 @@
 <module>
     <name>hdgiftcard</name>
     <displayName><![CDATA[HDGiftCard — Cartes Cadeaux (Moyen de paiement & TVA conforme)]]></displayName>
-    <version><![CDATA[1.1.3]]></version>
+    <version><![CDATA[1.1.4]]></version>
     <description><![CDATA[Cartes cadeaux traitées comme un véritable moyen de paiement (TVA 0 % à l'émission, TVA 100 % sur les produits à la dépense, gratuité des frais de port préservée), complément universel compatible Paybox / CAWL / PayPal / Stripe, 5 visuels inclus + upload libre, aperçu temps réel et PDF imprimable.]]></description>
     <author><![CDATA[Hervé D]]></author>
     <tab><![CDATA[payments_gateways]]></tab>

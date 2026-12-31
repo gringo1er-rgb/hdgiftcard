@@ -24,7 +24,7 @@ class HDGiftCard extends PaymentModule
     {
         $this->name = 'hdgiftcard';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.3';
+        $this->version = '1.1.4';
         $this->author = 'Hervé D';
         $this->need_instance = 0;
         $this->currencies = true;
